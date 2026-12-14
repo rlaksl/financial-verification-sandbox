@@ -31,8 +31,8 @@
 | 외부 Actions | 커밋 SHA 고정을 기본으로 검토한다. 버전 갱신은 별도 PR |
 | Secrets | 필요한 Job에서만 참조하고 로그에 출력하지 않는다. PR CI는 가능한 한 Secret 없이 동작하게 설계한다 |
 | 외부 PR·Fork | Secret 없이 실행되는 방식으로 처리한다 |
-| pull_request_target | 사용하지 않는 것을 기본으로 한다. 사용할 경우 신뢰하지 않는 PR 코드를 Secret이 있는 맥락에서 실행하지 않는다 |
-| AI 리뷰 프롬프트 주입 | PR 내용(코드, 주석, 설명)은 신뢰하지 않는 입력으로 취급한다. 리뷰 도구에는 댓글 작성 외의 쓰기 권한을 주지 않는다 |
+| pull_request_target | 사용하지 않는 것을 기본으로 한다. 사용할 경우 신뢰하지 않는 PR 코드를 Secret이 있는 맥락에서 실행하지 않는다. 예외는 Claude 리뷰 Workflow 하나이며 4절의 조건을 따른다 (D-O35) |
+| AI 리뷰 프롬프트 주입 | PR 내용(코드, 주석, 설명)은 신뢰하지 않는 입력으로 취급한다. 리뷰 도구에는 댓글 작성 외의 쓰기 권한을 주지 않는다. GitHub에는 댓글만 허용하는 권한이 없어 `pull-requests: write`가 필요한 경우, 모델을 호출하지 않고 Secret이 없는 게시 Job에만 준다 (D-O35) |
 | Workflow 변경 | 단독 PR로 하고, 권한·Secret·트리거 변경 내역을 PR의 보안 영향에 적는다 |
 | Timeout | 모든 Job에 실행 시간 상한을 둔다 |
 | 필수 검사 우회 방지 | Rulesets 우회 목록을 비운다. 필수 검사 이름을 바꿀 때는 git-workflow.md의 전환 순서를 따른다 |
@@ -57,3 +57,20 @@
 | D-O28 예외 | 2026-11-28에 종료했다(#9). PR의 비밀값 검사는 필수 CI가 맡는다. 종료 후에도 D-O25의 커밋 전·Push 전 검사 의무와 Hook이 실행되지 않을 때의 수동 검사 의무는 유지하며, 이 종료를 Hook 우회 허용으로 해석하지 않는다 |
 | Hook의 한계 | `--no-verify`, 설정 해제로 우회할 수 있다. Hook 스크립트는 저장소 파일이므로 브랜치를 바꾸면 그 브랜치의 Hook이 실행된다. Hook·검사 스크립트 변경은 보안 영향 있음으로 PR에 적는다. CI는 Hook 실행을 강제하지 않고, Push된 변경을 병합 전에 다시 검사한다. 이미 Push된 비밀값은 보호하지 못한다 (1절) |
 | 검사 설정 신뢰 | PR이 `.betterleaks.toml`이나 검사 스크립트를 바꿔 검사를 약화할 수 있다. PR 이벤트에서 CI는 base 커밋의 검사·설치 스크립트, `.betterleaks.toml`, `check-docs.py`와 테스트 코드를 쓰고, 검사 대상은 PR 체크아웃과 전체 Git 이력이다. `secret-scan.sh`에는 신뢰된 `--config`를, `check-docs.py`에는 검사 대상 `--root`를 지정한다. main Push에서는 해당 Push 커밋을 기준으로 한다. 검사 스크립트·설정을 바꾸는 PR은 병합 전 CI에서 새 버전으로 검증되지 않으므로 로컬 테스트 증거로 확인한다. Workflow 파일 자체의 변경은 이 방식으로 막지 못하며, Workflow 단독 PR 규칙과 저장소 소유자 검토에 의존한다 (D-O33). 검사 대상 안의 허용 주석과 무시 파일은 위 "탐지 제외"로 따로 막는다 (D-O34) |
+
+## 4. Claude 리뷰 Workflow (D-O35)
+
+`ci.yml`과 분리한 전용 Workflow로 구성한다. 리뷰 동작은 [ai-review.md](ai-review.md) 6절에 있다. 아래는 Workflow가 지켜야 할 조건이며, Workflow는 아직 추가하지 않았고 실제 동작은 미검증이다.
+
+| 항목 | 조건 |
+| --- | --- |
+| 트리거 | 처음에는 `workflow_dispatch`만 둔다. 자동 전환 때 `pull_request_target`(`opened`, `synchronize`, `ready_for_review`)을 별도의 단독 PR로 추가한다. 댓글 이벤트는 받지 않는다 |
+| 이벤트 허용 범위 | GitHub는 공개 저장소의 `pull_request_target`을 기본 차단한다고 안내한다(명세 확인). 이 Workflow 파일에만 허용하고 저장소 전체의 제한은 풀지 않는다. 파일 단위로 허용할 수 없으면 자동 전환을 멈추고 결정을 요청한다 |
+| 실행 코드 | main을 체크아웃해 실행한다. PR은 Git 객체로만 가져와 텍스트로 읽고, 체크아웃하거나 빌드·실행하지 않는다 |
+| 리뷰 Job | `contents: read`, `pull-requests: read`. Environment `claude-review`(main만 허용)를 쓰고, API Key는 모델 호출 단계의 환경 변수로만 전달한다. 패키지 설치 단계에는 전달하지 않는다 |
+| 게시 Job | `contents: read`, `pull-requests: write`. API Key와 Environment를 쓰지 않는다. 리뷰 Job의 결과를 신뢰하지 않고 다시 검증한다 |
+| 의존성 | 공식 Anthropic Python SDK. `scripts/claude-review-requirements.txt`에 버전과 SHA-256을 고정하고 `--require-hashes`로 설치한다 |
+| 중복 실행 | PR마다 하나만 실행하고, 새 실행이 이전 실행을 취소한다. 취소한 실행의 비용은 발생할 수 있다 |
+| 필수 검사 | 등록하지 않는다 (D-O09) |
+
+남는 위험: 프롬프트 주입으로 거짓 지적이나 지적 누락이 생길 수 있다. 모델에 도구가 없고 게시 내용을 다시 검증하므로 영향은 리뷰 내용에 한정되도록 설계했으며, 실제 주입 시험은 하지 않았다. `pull-requests: write`는 PR 수정과 닫기도 허용하므로 게시 Job은 main의 코드만 실행한다.
