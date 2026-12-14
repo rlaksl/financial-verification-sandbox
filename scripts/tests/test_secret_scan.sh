@@ -239,6 +239,129 @@ else
 fi
 check "exit code from sh caller" 3 "$(cd "$r" && sh -c './scripts/secret-scan.sh staged >/dev/null 2>&1; echo $?')"
 
+# 12b. allow comments in the scanned content do not suppress detection (D-O34)
+for tag in gitleaks:allow betterleaks:allow; do
+  r=$(new_repo "allow-${tag%%:*}"); echo "token=$(new_secret) # $tag" > "$r/leak.txt"; git -C "$r" add leak.txt
+  check "$tag comment: staged scan" 3 "$(scan "$r" staged)"
+  git -C "$r" commit -q --no-verify -m leak
+  check "$tag comment: history scan" 3 "$(scan "$r" history)"
+done
+
+# 12c. ignore files in the scanned repository are refused: the scanner would apply them (D-O34)
+entry="leak.txt:fvs-test-token:1" # fingerprint of the placeholder below; it suppresses the finding if applied
+ignore_repo() { # sets r (repository with a staged placeholder secret) and s (its copy of the scan script)
+  r=$(new_repo "$1"); s="$r/scripts/secret-scan.sh"
+  mkdir "$r/sub"; echo "token=$(new_secret)" > "$r/leak.txt"; git -C "$r" add leak.txt
+}
+refusal() { # log; prints which ignore-file control refused the scan, so that exit code 2 is not taken on trust
+  if grep -q "ignore file in the working tree is not allowed" "$1"; then echo worktree
+  elif grep -q "tracked ignore file is not allowed" "$1"; then echo tracked
+  elif grep -q "cannot list tracked files" "$1"; then echo lookup
+  else echo none; fi
+}
+scan_why() { # dir script mode [args...]; prints the exit code and the refusing control from this run's own output
+  local dir="$1" script="$2" log="$outputs/why-$RANDOM-$RANDOM.log" rc; shift 2
+  (cd "$dir" && "$script" "$@") > "$log" 2>&1; rc=$?
+  echo "$rc $(refusal "$log")"
+}
+# Control for the checks below that expect "3 none" with an ignore file the scanner should not read: the entry
+# does suppress the finding where the scanner applies it. The scanner is run directly, with the arguments of a
+# staged scan, because the script refuses to run it once an ignore file is present.
+ignore_repo ignore-entry
+applied() { # label; prints the scanner's own exit code
+  (cd "$r" && "$BETTERLEAKS_BIN" git "$r" --config "$r/.betterleaks.toml" --redact --exit-code 3 --no-banner \
+    --no-color --ignore-gitleaks-allow --pre-commit --staged) > "$outputs/ignore-entry-$1.log" 2>&1
+  echo $?
+}
+check "scanner run directly, no ignore file: staged secret detected (control)" 3 "$(applied none)"
+echo "$entry" > "$r/.gitleaksignore"
+check "scanner run directly, ignore entry in root: finding suppressed" 0 "$(applied entry)"
+for name in .gitleaksignore .betterleaksignore; do
+  ignore_repo "ignore-root${name%ignore}"; echo "$entry" > "$r/$name"
+  check "untracked $name in root: staged scan" "2 worktree" "$(scan_why "$r" "$s" staged)"
+  git -C "$r" commit -q --no-verify -m leak
+  check "untracked $name in root: history scan" "2 worktree" "$(scan_why "$r" "$s" history)"
+done
+# The scanner applies the root file from any directory, so the root is checked wherever the scan runs from.
+ignore_repo ignore-root-sub; echo "$entry" > "$r/.gitleaksignore"
+check "untracked ignore file in root, run from a subdirectory: staged scan" "2 worktree" "$(scan_why "$r/sub" "$s" staged)"
+git -C "$r" commit -q --no-verify -m leak
+check "untracked ignore file in root, run from a subdirectory: history scan" "2 worktree" "$(scan_why "$r/sub" "$s" history)"
+# The scanner reads a subdirectory's file only when it runs from there. If it read it from the root as well,
+# the first check of each pair would return 0 and the refused locations would have to be widened.
+ignore_repo ignore-cwd; echo "$entry" > "$r/sub/.gitleaksignore"
+check "untracked ignore file in a subdirectory, run from the root: staged scan detects" "3 none" "$(scan_why "$r" "$s" staged)"
+check "untracked ignore file in the directory the scan runs from: staged scan" "2 worktree" "$(scan_why "$r/sub" "$s" staged)"
+git -C "$r" commit -q --no-verify -m leak
+check "untracked ignore file in a subdirectory, run from the root: history scan detects" "3 none" "$(scan_why "$r" "$s" history)"
+check "untracked ignore file in the directory the scan runs from: history scan" "2 worktree" "$(scan_why "$r/sub" "$s" history)"
+# A name that differs only in letter case is the scanner's file where the file system ignores case (refused),
+# and another file where it keeps case (the scanner does not read it, so the secret is detected).
+ignore_repo ignore-case; echo "$entry" > "$r/.GitLeaksIgnore"
+if [ -e "$r/.gitleaksignore" ]; then fs="ignores case"; expected="2 worktree"; else fs="keeps case"; expected="3 none"; fi
+check "untracked .GitLeaksIgnore in root (file system $fs): staged scan" "$expected" "$(scan_why "$r" "$s" staged)"
+git -C "$r" commit -q --no-verify -m leak
+check "untracked .GitLeaksIgnore in root (file system $fs): history scan" "$expected" "$(scan_why "$r" "$s" history)"
+ignore_repo ignore-gitignored; echo ".gitleaksignore" > "$r/.gitignore"; git -C "$r" add .gitignore; echo "$entry" > "$r/.gitleaksignore"
+check "untracked ignore file listed in .gitignore: staged scan" "2 worktree" "$(scan_why "$r" "$s" staged)"
+# Tracked ignore files are refused even where the scanner does not read them now. The paths under sub/up spell
+# each name in capitals, so that every letter of the name is matched in both cases.
+for path in .gitleaksignore sub/.betterleaksignore sub/.GitLeaksIgnore .betterleaksignore \
+            sub/up/.GITLEAKSIGNORE sub/up/.BETTERLEAKSIGNORE; do
+  ignore_repo "ignore-tracked-${path//[.\/]/_}"; mkdir -p "$(dirname "$r/$path")"; echo "$entry" > "$r/$path"
+  git -C "$r" add "$path" && rm "$r/$path"
+  check "$path in the index only: staged scan" "2 tracked" "$(scan_why "$r" "$s" staged)"
+  check "$path in the index only, run from a subdirectory: staged scan" "2 tracked" "$(scan_why "$r/sub" "$s" staged)"
+  check "$path in the index only, literal pathspecs set in the environment: staged scan" "2 tracked" \
+    "$(GIT_LITERAL_PATHSPECS=1 scan_why "$r" "$s" staged)"
+  git -C "$r" commit -q --no-verify -m leak
+  check "$path committed, absent from the working tree: history scan" "2 tracked" "$(scan_why "$r" "$s" history)"
+done
+# Removing the ignore file restores the normal result; an ignore file is refused whatever the scan would find.
+ignore_repo ignore-restore; echo "$entry" > "$r/.gitleaksignore"; git -C "$r" add .gitleaksignore
+check "tracked ignore file present: staged scan" "2 worktree" "$(scan_why "$r" "$s" staged)"
+git -C "$r" rm -q -f .gitleaksignore
+check "ignore file removed: staged secret detected again" "3 none" "$(scan_why "$r" "$s" staged)"
+echo "$entry" > "$r/.gitleaksignore"; git -C "$r" add .gitleaksignore && git -C "$r" commit -q --no-verify -m leak
+git -C "$r" rm -q .gitleaksignore && git -C "$r" commit -q --no-verify -m "remove ignore file"
+check "ignore file only in earlier history: history scan detects" "3 none" "$(scan_why "$r" "$s" history)"
+r=$(new_repo ignore-clean); s="$r/scripts/secret-scan.sh"
+: > "$r/.betterleaksignore"; echo "more clean text" >> "$r/README.md"; git -C "$r" add README.md
+check "empty ignore file with a clean change: staged scan" "2 worktree" "$(scan_why "$r" "$s" staged)"
+check "empty ignore file with a clean change: history scan" "2 worktree" "$(scan_why "$r" "$s" history)"
+rm "$r/.betterleaksignore"
+check "ignore file removed: clean staged change passes" "0 none" "$(scan_why "$r" "$s" staged)"
+check "ignore file removed: clean history passes" "0 none" "$(scan_why "$r" "$s" history)"
+ignore_repo ignore-similar; echo "$entry" > "$r/sub/x.gitleaksignore"; git -C "$r" add sub/x.gitleaksignore
+check "file whose name only ends like an ignore file is not refused" "3 none" "$(scan_why "$r" "$s" staged)"
+# The tracked-file lookup failing is an error, not a pass (the history scan itself does not read the index).
+r=$(new_repo ignore-index); s="$r/scripts/secret-scan.sh"; echo garbage > "$r/.git/index"
+check "unreadable index: history scan" "2 lookup" "$(scan_why "$r" "$s" history)"
+# The CI layout: the trusted script and configuration are outside the scanned repository, with --config and --rev.
+mkdir "$T/trusted" && cp "$repo_src/scripts/secret-scan.sh" "$repo_src/.betterleaks.toml" "$T/trusted/" || exit 2
+ci_scan() { scan_why "$r" "$T/trusted/secret-scan.sh" history --config "$T/trusted/.betterleaks.toml" --rev "$(git -C "$r" rev-parse HEAD)"; }
+ignore_repo ignore-ci; git -C "$r" commit -q --no-verify -m leak
+check "trusted script outside the repository: secret detected (control)" "3 none" "$(ci_scan)"
+echo "$entry" > "$r/.gitleaksignore"
+check "trusted script outside the repository: untracked ignore file in root" "2 worktree" "$(ci_scan)"
+git -C "$r" add .gitleaksignore && git -C "$r" commit -q --no-verify -m "add ignore file" && rm "$r/.gitleaksignore"
+check "trusted script outside the repository: committed ignore file, absent from the working tree" "2 tracked" "$(ci_scan)"
+r=$(new_repo ignore-ci-allow); echo "token=$(new_secret) # gitleaks:allow" > "$r/leak.txt"
+git -C "$r" add leak.txt && git -C "$r" commit -q --no-verify -m leak
+check "trusted script outside the repository: allow comment" "3 none" "$(ci_scan)"
+# Hooks: an untracked ignore file must not let a commit or a push through.
+ignore_repo ignore-hook; git -C "$r" config --local core.hooksPath scripts/hooks; echo "$entry" > "$r/.gitleaksignore"
+git -C "$r" commit -q -m leak > "$outputs/ignore-hook-commit.log" 2>&1; check "pre-commit hook blocks commit with ignore file" 1 "$?"
+check "pre-commit hook blocks commit with ignore file: reason" worktree "$(refusal "$outputs/ignore-hook-commit.log")"
+git -C "$r" reset -q && rm "$r/leak.txt"
+git init -q --bare "$T/remote-ignore.git" || exit 2
+git -C "$r" push -q "$T/remote-ignore.git" HEAD:refs/heads/main > "$outputs/ignore-hook-push.log" 2>&1
+check "pre-push hook blocks push with ignore file" 1 "$?"
+check "pre-push hook blocks push with ignore file: reason" worktree "$(refusal "$outputs/ignore-hook-push.log")"
+rm "$r/.gitleaksignore"
+git -C "$r" push -q "$T/remote-ignore.git" HEAD:refs/heads/main > "$outputs/ignore-hook-push2.log" 2>&1
+check "ignore file removed: clean push allowed" 0 "$?"
+
 # 13. masking: no placeholder secret appears in any captured output
 leaked=0
 while IFS= read -r s; do

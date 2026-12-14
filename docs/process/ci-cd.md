@@ -1,6 +1,6 @@
 # CI/CD와 DevSecOps
 
-기준일: 2026-11-26
+기준일: 2026-12-14
 
 도구 선택은 각 단계 도입 시 결정한다 (U-34). 비밀값 검사 도구는 Betterleaks로 결정했다 (D-O24, [ADR-0001](../adr/0001-secret-scanning-betterleaks.md)). CD는 기술 선택과 배포 구조가 확정된 이후에 설계한다.
 
@@ -49,10 +49,11 @@
 | 실행 파일 무결성 | `scripts/secret-scan.sh`에 플랫폼별 기대 SHA-256을 고정하고 사용 전마다 대조한다. 고정값은 배포 파일(압축 파일)이 아니라 압축을 푼 실행 파일의 해시다. darwin_arm64는 ADR-0001 실행 기록의 값이다. windows_x64는 관문을 통과한 공식 배포 ZIP에서 꺼낸 `betterleaks.exe`의 해시다. 그 ZIP의 해시(`53d4b37635a999992fb8e1d79f8215279315cbb3b4139314289b69407e79143d`)는 서명된 `checksums.txt`와 대조할 수 있으며 고정값과는 다른 값이다. linux_x64는 관문을 통과한 공식 배포 tar.gz(해시 `c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e`)에서 Windows로 꺼낸 `betterleaks`의 해시이며, Windows에서는 실행하지 않았다. Linux에서의 실제 실행은 CI 첫 실행에서 확인한다. 그 밖의 플랫폼은 검사를 거부한다. 실행 파일 옆의 해시 파일은 신뢰하지 않는다. 고정값 변경은 보안 영향 있음으로 PR에 적는다 |
 | 검사 | `scripts/secret-scan.sh staged` (staged 변경분), `scripts/secret-scan.sh history` (모든 ref의 전체 이력), `scripts/secret-scan.sh history --rev <SHA>` (ref에 연결되지 않은 커밋 추가). 공통 설정 `.betterleaks.toml`을 명시적으로 지정하고, 사용 전마다 버전과 SHA-256을 대조한다 |
 | 종료 코드 | 0 통과, 3 탐지, 2 검사·설정 오류. 0 이외는 모두 실패다. 종료 코드는 파이프라인이 아니라 검사 프로세스에서 직접 받는다 |
+| 탐지 제외 | 신뢰된 `.betterleaks.toml`로만 관리한다 (D-O34). 검사 대상의 허용 주석은 적용하지 않는다(`--ignore-gitleaks-allow`). 무시 파일(`.gitleaksignore`, `.betterleaksignore`)은 두 경우에 스캐너를 실행하지 않고 종료 코드 2로 실패한다. 첫째, 저장소 루트나 실행 디렉터리의 작업 트리에 있는 경우다. 파일 시스템이 그 이름으로 여는 항목이 있으면 거부하므로, 대소문자를 구분하지 않는 파일 시스템에서는 대소문자가 다른 이름도 거부한다. 둘째, 추적 중인 경우다. 인덱스의 어느 위치에 있든 이름의 ASCII 대소문자를 구분하지 않고 대조해 거부한다. 로캘 설정과 Git의 pathspec 환경 변수에 의존하지 않도록 추적 파일 이름을 직접 비교하고, 목록을 읽지 못하면 검사 실패로 처리한다. 이 통제를 끄는 옵션은 없으며, 무시 파일을 제거해야 검사가 진행된다. 과거 이력에만 남은 무시 파일은 스캐너가 읽지 않으므로 거부하지 않는다. 허용 주석과 무시 파일 외의 수단은 이 통제의 범위가 아니며, pathspec 외의 Git 환경 변수가 주는 영향은 다루지 않는다. 실행으로 확인한 환경과 미검증 범위는 D-O34에 적는다 |
 | Hook 설치 | 클론마다 한 번 `git config --local core.hooksPath scripts/hooks`. 전역 설정은 쓰지 않으며 별도 설치 스크립트는 두지 않는다. pre-commit은 staged 변경분과 기존 전체 이력을, pre-push는 전체 이력과 실제 전송 대상 커밋(표준 입력의 로컬 SHA, 삭제 제외)을 검사한다. 입력 형식 오류나 검사 실패는 Push를 차단한다 |
 | Hook 해제 | `git config --local --unset core.hooksPath` |
 | Hook 확인·복구 | `git config --show-origin --get core.hooksPath`로 값과 위치를 확인한다. 값이 다르거나 전역 설정에서 온 경우 로컬 값을 다시 지정한다 |
-| Hook 미설치·미적용 | `core.hooksPath` 미설정, Hook 파일이 없는 브랜치, `--no-verify` 사용 등으로 Hook이 실행되지 않으면 같은 검사를 수동으로 실행해야 한다. 커밋 전 `staged`와 `history`, Push 전 `history`와 전송할 커밋의 `--rev`. 검사 스크립트가 없는 브랜치에서는 검증된 실행 파일을 `.betterleaks.toml`과 함께 직접 실행한다 (D-O25) |
+| Hook 미설치·미적용 | `core.hooksPath` 미설정, Hook 파일이 없는 브랜치, `--no-verify` 사용 등으로 Hook이 실행되지 않으면 같은 검사를 수동으로 실행해야 한다. 커밋 전 `staged`와 `history`, Push 전 `history`와 전송할 커밋의 `--rev`. 검사 스크립트가 없는 브랜치에서는 검증된 실행 파일을 `.betterleaks.toml`과 함께 직접 실행한다 (D-O25). 직접 실행할 때에도 탐지 제외 정책을 적용한다 (D-O34): `--ignore-gitleaks-allow`를 주고, 실행 전에 저장소 루트와 실행 디렉터리에 무시 파일이 없고 추적 중인 무시 파일도 없는지 확인한다. 있으면 검사 실패로 본다 |
 | D-O28 예외 | 2026-11-28에 종료했다(#9). PR의 비밀값 검사는 필수 CI가 맡는다. 종료 후에도 D-O25의 커밋 전·Push 전 검사 의무와 Hook이 실행되지 않을 때의 수동 검사 의무는 유지하며, 이 종료를 Hook 우회 허용으로 해석하지 않는다 |
 | Hook의 한계 | `--no-verify`, 설정 해제로 우회할 수 있다. Hook 스크립트는 저장소 파일이므로 브랜치를 바꾸면 그 브랜치의 Hook이 실행된다. Hook·검사 스크립트 변경은 보안 영향 있음으로 PR에 적는다. CI는 Hook 실행을 강제하지 않고, Push된 변경을 병합 전에 다시 검사한다. 이미 Push된 비밀값은 보호하지 못한다 (1절) |
-| 검사 설정 신뢰 | PR이 `.betterleaks.toml`이나 검사 스크립트를 바꿔 검사를 약화할 수 있다. PR 이벤트에서 CI는 base 커밋의 검사·설치 스크립트, `.betterleaks.toml`, `check-docs.py`와 테스트 코드를 쓰고, 검사 대상은 PR 체크아웃과 전체 Git 이력이다. `secret-scan.sh`에는 신뢰된 `--config`를, `check-docs.py`에는 검사 대상 `--root`를 지정한다. main Push에서는 해당 Push 커밋을 기준으로 한다. 검사 스크립트·설정을 바꾸는 PR은 병합 전 CI에서 새 버전으로 검증되지 않으므로 로컬 테스트 증거로 확인한다. Workflow 파일 자체의 변경은 이 방식으로 막지 못하며, Workflow 단독 PR 규칙과 저장소 소유자 검토에 의존한다 (D-O33) |
+| 검사 설정 신뢰 | PR이 `.betterleaks.toml`이나 검사 스크립트를 바꿔 검사를 약화할 수 있다. PR 이벤트에서 CI는 base 커밋의 검사·설치 스크립트, `.betterleaks.toml`, `check-docs.py`와 테스트 코드를 쓰고, 검사 대상은 PR 체크아웃과 전체 Git 이력이다. `secret-scan.sh`에는 신뢰된 `--config`를, `check-docs.py`에는 검사 대상 `--root`를 지정한다. main Push에서는 해당 Push 커밋을 기준으로 한다. 검사 스크립트·설정을 바꾸는 PR은 병합 전 CI에서 새 버전으로 검증되지 않으므로 로컬 테스트 증거로 확인한다. Workflow 파일 자체의 변경은 이 방식으로 막지 못하며, Workflow 단독 PR 규칙과 저장소 소유자 검토에 의존한다 (D-O33). 검사 대상 안의 허용 주석과 무시 파일은 위 "탐지 제외"로 따로 막는다 (D-O34) |

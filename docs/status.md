@@ -1,6 +1,6 @@
 # 현재 상태
 
-기준일: 2026-11-28
+기준일: 2026-12-14
 
 ## 현재 단계
 
@@ -29,16 +29,17 @@
 | 검증 하네스 (#8) | PR #15 병합 완료 |
 | 작업 절차·검증 증거 관리 보완 (#19) | PR #20 병합 완료 |
 | 비밀값 검사 Hook·CI·Rulesets (#9) | Hook·검사 스크립트 PR #21, Linux 해시 고정 PR #22, CI Workflow PR #23 병합 완료. main·tags Ruleset과 squash 전용 병합 설정 적용. 병합 차단은 검증용 PR #24·#25로 확인했다(병합하지 않음). Push Protection 실제 차단은 미검증(완료 기준 예외 승인) |
+| 비밀값 검사의 탐지 제외 수단 차단 (#27) | 검사 대상의 허용 주석 무시와 무시 파일 거부를 검사 스크립트에 적용했다 (D-O34). Windows 로컬과 Linux 컨테이너의 회귀 테스트로 확인했다. 병합 후 CI 확인이 남아 Issue는 열려 있다 |
 
 ## 검증 상태
 
 - 모든 요구사항, 기술 쟁점, PoC 시나리오가 실행 검증 전이다.
 - 프레임워크 관련 근거는 소스 읽기다 (Spring Security 7.2.0, 커밋 00d500621a9561f353e63b596f4128230a70862c 등).
 - 일부 명세 근거는 재확인 또는 미확인 상태다 ([명세·소스 분석 기록](research/spec-source-analysis.md) 4절).
-- 개발 도구 (상세는 [결정·상태 대장](decision-register.md)의 D-O08, D-O24 ~ D-O28, D-O32, D-O33):
-  - 실행 검증: Betterleaks v1.10.1 배포 파일 관문(macOS arm64, Windows x64, Linux x64 CI), 로컬 Hook 차단(Windows), CI 검사와 Hook을 우회한 합성 값의 탐지, Rulesets의 필수 검사 실패·미해결 대화 병합 거부
+- 개발 도구 (상세는 [결정·상태 대장](decision-register.md)의 D-O08, D-O24 ~ D-O28, D-O32 ~ D-O34):
+  - 실행 검증: Betterleaks v1.10.1 배포 파일 관문(macOS arm64, Windows x64, Linux x64 CI), 로컬 Hook 차단(Windows), CI 검사와 Hook을 우회한 합성 값의 탐지, Rulesets의 필수 검사 실패·미해결 대화 병합 거부, 검사 대상의 허용 주석·무시 파일로 탐지가 억제되지 않음(Windows 로컬, Linux 컨테이너)
   - 설정 확인만 함: Push Protection 활성화, Tag Ruleset
-  - 미검증: Push Protection의 실제 차단(조사 범위에서 공식 검증 수단을 확인하지 못함), Tag Ruleset의 실제 동작, PR을 통한 검사 약화 방지의 실제 CI 동작(로컬 모의 실행만), macOS에서의 Hook 실행, SLSA 빌드 출처, 외부 통신 여부
+  - 미검증: Push Protection의 실제 차단(조사 범위에서 공식 검증 수단을 확인하지 못함), Tag Ruleset의 실제 동작, PR을 통한 검사 약화 방지의 실제 CI 동작(로컬 모의 실행만), 탐지 제외 수단 차단의 실제 GitHub Actions 동작과 macOS 실행, macOS에서의 Hook 실행, SLSA 빌드 출처, 외부 통신 여부
   - [ADR-0001](adr/0001-secret-scanning-betterleaks.md)의 Verification 절은 채택 당시 기록이며, 이후 결과는 결정 대장에 기록한다.
 
 ## 현재 우선 후보 (확정 아님)
@@ -68,9 +69,10 @@
 ## 다음 작업
 
 1. #9 종료 (완료 기준 예외 승인 근거 기록)
-2. AI 리뷰 연동 (이용 자격 확인 후, #10)
-3. Phase 0 종료 점검 (#11)
-4. Phase 1 착수 전 결정 (U-07a, U-27, U-32)
+2. #27 병합 후 CI 결과 확인 (D-O34)
+3. AI 리뷰 연동 (이용 자격 확인 후, #10)
+4. Phase 0 종료 점검 (#11)
+5. Phase 1 착수 전 결정 (U-07a, U-27, U-32)
 
 ## Blocker
 
