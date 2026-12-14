@@ -141,6 +141,9 @@ jobs:
       - name: Test the document checker
         run: python3 -B -I trusted/scripts/tests/test_check_docs.py
 
+      - name: Test the Claude review script
+        run: python3 -B -I trusted/scripts/tests/test_claude_review.py
+
       - name: Install Betterleaks (G0 ~ G3, gh version check)
         env:
           GH_TOKEN: ${{ github.token }}
