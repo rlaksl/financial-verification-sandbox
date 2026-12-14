@@ -1,6 +1,6 @@
 # 작업 절차와 검증
 
-기준일: 2026-11-28
+기준일: 2026-12-14
 
 규칙 자체는 [AGENTS.md](../../AGENTS.md)와 각 프로세스 문서에 있다. 이 문서는 그 규칙을 작업 순서와 검사 명령으로 연결한다. 특정 개발 도구의 설정은 두지 않는다 (D-O15, D-O23).
 
@@ -15,7 +15,7 @@
 | 정식 기능 (Feature) | 요구사항 해당 FR·NFR과 9절, 관련 업무 정책, 위협 모델의 관련 공격자 |
 | CI, Hook, 비밀값 검사 | [ci-cd.md](ci-cd.md), [ADR-0001](../adr/0001-secret-scanning-betterleaks.md), 결정 대장 D-O24 ~ D-O28, D-O33 |
 | Issue·PR·브랜치·태그 | [git-workflow.md](git-workflow.md), [project-management.md](project-management.md), [release.md](release.md) |
-| AI 리뷰 | [ai-review.md](ai-review.md), 결정 대장 D-O12·D-O13 |
+| AI 리뷰 | [ai-review.md](ai-review.md), [ci-cd.md](ci-cd.md) 4절, 결정 대장 D-O13·D-O35 |
 
 ## 2. 착수 전 확인
 
@@ -34,6 +34,7 @@
 | 검사 스크립트 변경 후 | 검사 스크립트 테스트 | `python3 -B -I scripts/tests/test_check_docs.py` | 종료 코드 0 |
 | 커밋 전·Push 전 | 비밀값 검사 | 커밋 전 `scripts/secret-scan.sh staged`와 `history`, Push 전 `history`와 전송 대상 커밋(`--rev`). Hook 설치 시 자동 실행되고, Hook이 실행되지 않으면 수동 실행이 필수다. 검사 스크립트가 없는 브랜치는 검증된 실행 파일로 직접 검사 ([ci-cd.md](ci-cd.md) 3절) | 종료 코드 0 |
 | 검사 스크립트 변경 후 | 비밀값 검사·설치 스크립트 테스트 | `bash scripts/tests/test_secret_scan.sh`, `bash scripts/tests/test_install_betterleaks.sh` | 종료 코드 0 |
+| 리뷰 스크립트 변경 후 | Claude 리뷰 스크립트 테스트. 네트워크와 API Key를 쓰지 않는다 | `python3 -B -I scripts/tests/test_claude_review.py` | 종료 코드 0 |
 | 커밋 후 | 작성자 정보와 메시지 | `git log -1 --format='%an %cn%n%B%n%(trailers)'` | 기존 작성자 정보, D-O31 위반 표시 없음 |
 
 - 0이 아닌 종료 코드는 모두 실패다. 실패를 우회하지 않는다.
