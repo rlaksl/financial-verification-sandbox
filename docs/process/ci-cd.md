@@ -60,12 +60,12 @@
 
 ## 4. Claude 리뷰 Workflow (D-O35)
 
-`ci.yml`과 분리한 전용 Workflow로 구성한다. 리뷰 동작은 [ai-review.md](ai-review.md) 6절에 있다. 아래는 Workflow가 지켜야 할 조건이며, Workflow는 아직 추가하지 않았고 실제 동작은 미검증이다.
+`ci.yml`과 분리한 전용 Workflow로 구성한다. 리뷰 동작은 [ai-review.md](ai-review.md) 6절에 있다. Workflow 파일은 `.github/workflows/claude-review.yml`이다. 아래는 이 Workflow가 지켜야 할 조건이며, GitHub에서의 실제 동작은 미검증이다.
 
 | 항목 | 조건 |
 | --- | --- |
-| 트리거 | 처음에는 `workflow_dispatch`만 둔다. 자동 전환 때 `pull_request_target`(`opened`, `synchronize`, `ready_for_review`)을 별도의 단독 PR로 추가한다. 댓글 이벤트는 받지 않는다 |
-| 이벤트 허용 범위 | GitHub는 공개 저장소의 `pull_request_target`을 기본 차단한다고 안내한다(명세 확인). 이 Workflow 파일에만 허용하고 저장소 전체의 제한은 풀지 않는다. 파일 단위로 허용할 수 없으면 자동 전환을 멈추고 결정을 요청한다 |
+| 트리거 | 자동 실행은 `pull_request_target`(`opened`, `synchronize`, `ready_for_review`), 수동 재리뷰는 `workflow_dispatch`를 쓴다. 수동 시험 단계는 두지 않는다 (H-36). 댓글 이벤트는 받지 않는다 |
+| 이벤트 허용 범위 | GitHub는 공개 저장소의 `pull_request_target`을 기본 차단한다고 안내한다(명세 확인). 이 Workflow 파일에만 허용하고 저장소 전체의 제한은 풀지 않는다. 이벤트 정책은 저장소 소유자가 설정한다. 파일 단위로 허용할 수 없으면 전체에 허용하지 않고 결정을 요청한다 |
 | 실행 코드 | main을 체크아웃해 실행한다. PR은 Git 객체로만 가져와 텍스트로 읽고, 체크아웃하거나 빌드·실행하지 않는다 |
 | 리뷰 Job | `contents: read`, `pull-requests: read`. Environment `claude-review`(main만 허용)를 쓰고, API Key는 모델 호출 단계의 환경 변수로만 전달한다. 패키지 설치 단계에는 전달하지 않는다 |
 | 게시 Job | `contents: read`, `pull-requests: write`. API Key와 Environment를 쓰지 않는다. 리뷰 Job의 결과를 신뢰하지 않고 다시 검증한다 |

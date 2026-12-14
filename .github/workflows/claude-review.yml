@@ -1,0 +1,110 @@
+# Claude review of pull requests (#10, D-O35). Not a required status check.
+#
+# Trust boundary (docs/process/ci-cd.md section 4):
+# - pull_request_target runs this file and the scripts from main, so a PR cannot change them.
+#   This is the only workflow that may use this event.
+# - The PR is fetched as git objects and read as text. Its code is never checked out or executed:
+#   do not add a checkout of the PR, a build or a cache to this workflow.
+# - "claude-review" holds the API key and cannot write. "claude-review-post" can write to the PR
+#   and has no key. The key comes from the environment "claude-review", which admits only main.
+# - Event values reach the shell only through environment variables.
+
+name: claude-review
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, ready_for_review]
+  # Manual review, also of drafts and of commits that were already reviewed. Run it from main.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  claude-review:
+    name: claude-review
+    # The script checks these conditions again. Here they keep the job away from the environment.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: claude-review
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ready: ${{ steps.prepare.outputs.ready }}
+      head_sha: ${{ steps.prepare.outputs.head_sha }}
+      result: ${{ steps.review.outputs.result }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the pull request
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' && '--manual' || '' }}
+        run: |
+          set -u
+          python3 -B -I scripts/claude_review.py prepare --pr "$PR_NUMBER" --request "$RUNNER_TEMP/request.json" ${MANUAL:+"$MANUAL"}
+
+      - name: Install the Anthropic SDK (pinned hashes)
+        if: steps.prepare.outputs.ready == 'true'
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: -r scripts/claude-review-requirements.txt
+
+      - name: Call the model
+        id: review
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -B -I scripts/claude_review.py review --request "$RUNNER_TEMP/request.json"
+
+  claude-review-post:
+    name: claude-review-post
+    needs: claude-review
+    # Also runs when the review job failed after "ready", to report the review as incomplete.
+    if: ${{ !cancelled() && needs.claude-review.outputs.ready == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate and post the review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          HEAD_SHA: ${{ needs.claude-review.outputs.head_sha }}
+          REVIEW_RESULT: ${{ needs.claude-review.outputs.result }}
+        run: |
+          set -u
+          python3 -B -I scripts/claude_review.py post --pr "$PR_NUMBER" --head-sha "$HEAD_SHA"
