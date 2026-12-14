@@ -54,6 +54,30 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || fail "not inside a Git repo
 [ -n "$config" ] || config="$root/.betterleaks.toml"
 [ -f "$config" ] || fail "config not found: $config"
 
+# Ignore files belong to the scanned repository, which is not trusted: exclusions are managed only in the trusted
+# config (D-O34). The scanner reads them from the working tree, in the repository root and in the directory it
+# runs from. Pointing its ignore-path option elsewhere did not stop it reading the one in the root (tried with a
+# history scan).
+for dir in "$root" "$PWD"; do
+  for name in .gitleaksignore .betterleaksignore; do
+    [ ! -e "$dir/$name" ] && [ ! -L "$dir/$name" ] || fail "ignore file in the working tree is not allowed: $name"
+  done
+done
+# A tracked ignore file takes effect after a checkout or when the scan runs from its directory, so it is refused
+# anywhere in the index, in any letter case (file systems that ignore case read it under the scanner's name).
+# The names are matched here and not by a Git pathspec: GIT_LITERAL_PATHSPECS in the environment turns pathspec
+# magic off, and the lookup then finds nothing without failing. Both cases of each ASCII letter are spelled out
+# so that the match does not depend on the locale.
+gitleaks_name='.[Gg][Ii][Tt][Ll][Ee][Aa][Kk][Ss][Ii][Gg][Nn][Oo][Rr][Ee]'
+betterleaks_name='.[Bb][Ee][Tt][Tt][Ee][Rr][Ll][Ee][Aa][Kk][Ss][Ii][Gg][Nn][Oo][Rr][Ee]'
+tracked=$(git -C "$root" ls-files) || fail "cannot list tracked files"
+while IFS= read -r path; do
+  case "${path%\"}" in # Git quotes unusual paths; the name is still at the end
+    $gitleaks_name|*/$gitleaks_name|$betterleaks_name|*/$betterleaks_name)
+      fail "tracked ignore file is not allowed (.gitleaksignore, .betterleaksignore)" ;;
+  esac
+done <<< "$tracked" || fail "cannot read the list of tracked files" # the loop did not run: not a pass
+
 for rev in ${revs[@]+"${revs[@]}"}; do
   [[ "$rev" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || fail "invalid commit SHA: $rev"
   git -C "$root" cat-file -e "$rev^{commit}" 2>/dev/null || fail "not a commit: $rev"
@@ -83,7 +107,8 @@ version_out=$("$bin" version 2>/dev/null) || fail "cannot run binary version"
 version_out="${version_out%$'\r'}"
 [ "$version_out" = "$VERSION" ] || fail "unexpected version: $version_out (expected $VERSION)"
 
-args=(git "$root" --config "$config" --redact --exit-code "$LEAK_CODE" --no-banner --no-color)
+# --ignore-gitleaks-allow: allow comments live in the scanned content, which is not trusted (D-O34).
+args=(git "$root" --config "$config" --redact --exit-code "$LEAK_CODE" --no-banner --no-color --ignore-gitleaks-allow)
 if [ "$mode" = "staged" ]; then
   args+=(--pre-commit --staged)
 else
