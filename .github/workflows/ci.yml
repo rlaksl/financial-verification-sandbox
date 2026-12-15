@@ -16,7 +16,8 @@
 #   that code is what it verifies. It gets no secrets. The read-only GITHUB_TOKEN is an input of
 #   checkout and setup-java by default; checkout does not persist it, and the Gradle steps do not
 #   get it. The Gradle Wrapper settings must be exactly the allowed ones for Gradle 9.9.4 (D-X04),
-#   and the wrapper JAR and the distribution must match Gradle's published checksums.
+#   and the wrapper JAR and the distribution must match Gradle's published checksums. The gradlew
+#   script itself is not checked here; review covers it.
 
 name: ci
 
