@@ -471,6 +471,17 @@ class PostTest(RepoTest):
         [payload] = self.github.posted
         self.assertIn("리뷰 미완료", payload["body"])
 
+    def test_failed_download_is_a_failure(self):
+        # The workflow passes an empty path when the download failed, even if a file was left behind.
+        with open(self.result, "w", encoding="utf-8") as f:
+            json.dump(ok_result(), f)
+        rc, out = self.run_main("post", "--pr", "7", "--head-sha", self.sha, "--result", "")
+        self.assertEqual(rc, 1, out)
+        [payload] = self.github.posted
+        self.assertIn("리뷰 미완료", payload["body"])
+        self.assertNotIn("지적 사항 없음", payload["body"])
+        self.assertNotIn("claude-review:", payload["body"])
+
     def test_result_is_discarded_when_the_pr_changed_or_closed(self):
         for result in (ok_result(finding()), cr.failure("refusal")):
             with self.subTest(result=result["status"]):

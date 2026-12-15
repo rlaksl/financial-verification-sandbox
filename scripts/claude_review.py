@@ -373,7 +373,7 @@ def neutralize(text):
 
 
 def read_result(path):
-    """Return the text of the result file, or "" when "review" did not leave one."""
+    """Return the text of the result file, or "" when there is none or the path is empty."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
@@ -466,7 +466,8 @@ def main(argv):
     p = commands.add_parser("post")
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--head-sha", required=True)
-    p.add_argument("--result", required=True, help="result file of \"review\"; missing means it failed")
+    p.add_argument("--result", required=True,
+                   help="result file of \"review\"; empty or missing means the review is incomplete")
     p.set_defaults(run=post)
     args = parser.parse_args(argv)
     try:
