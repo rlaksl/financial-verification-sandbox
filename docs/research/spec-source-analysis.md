@@ -209,9 +209,9 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SPEC-65 | RFC 8470 §3, §4, §5.1, §5.2, §6 | MUST / MUST NOT / SHOULD | 서버는 TLS 계층에서 early data 전체를 거절하거나, 핸드셰이크 완료 후로 처리를 미루거나, 425 (Too Early)로 개별 요청의 재시도를 요구할 수 있다(§3). 원 서버는 early data를 거절하거나 재전송 대응 기법을 구현해야 하고(MUST, §3), 핸드셰이크 완료 전에 early data에 따라 동작하면 안 된다(MUST NOT, §6.2). 클라이언트는 안전하지 않은 메서드를 early data로 보내면 안 된다(MUST NOT, §4). 핸드셰이크 완료 전에 요청을 전달하는 중개자는 `Early-Data: 1`을 붙여야 하고(MUST, §5.1), 이 헤더가 있고 안전하게 처리할 수 없는 요청은 425로 거부해야 한다(MUST, §5.2). 메서드의 안전성만으로 부작용이 없다고 볼 수는 없다(§3) | T-28, D-X73 |
 | SPEC-66 | RFC 8446 §4.2.10 첫 문단, §4.6.1 | MUST / 설명 | 클라이언트는 사용하는 PSK에 early data가 허용된 경우에 첫 비행에서 Application Data를 보낼 수 있고, 보내면 pre_shared_key와 early_data 확장을 함께 보내야 한다(MUST, §4.2.10). NewSessionTicket에 정의된 확장은 early_data 하나이며, 이 확장은 그 티켓으로 0-RTT 데이터를 보낼 수 있음을 나타내고 max_early_data_size를 담는다(§4.6.1) | T-28 |
 
-판단: 애플리케이션이 TLS를 직접 종료하는 PoC 구성에서 TLS 구현이 0-RTT를 지원하지 않으면 SC-G1A-08은 "해당 없음" 후보다. SunJSSE의 지원 여부 근거는 SRC-48이며, 판정은 SC-G1A-08 실행 때 한다.
+판단: 애플리케이션이 TLS를 직접 종료하는 PoC 구성에서 TLS 구현이 0-RTT를 지원하지 않으면 SC-G1A-08은 "해당 없음" 후보다. SunJSSE의 지원 여부 근거는 SRC-48이며, SC-G1A-08의 판정은 G1-a에서 한다.
 
-판단 (SPEC-66): early_data 확장이 없는 NewSessionTicket의 PSK로는 early data가 허용되지 않으므로 규칙을 지키는 클라이언트는 그 티켓으로 0-RTT를 보낼 수 없다. SC-G1A-08 실행 결과는 [G1-a 결과](../poc/g1-a.md)에 있다.
+판단 (SPEC-66): early_data 확장이 없는 NewSessionTicket의 PSK로는 early data가 허용되지 않으므로 규칙을 지키는 클라이언트는 그 티켓으로 0-RTT를 보낼 수 없다. SC-G1A-08 판정 결과는 [G1-a 결과](../poc/g1-a.md)에 있다.
 
 ---
 
