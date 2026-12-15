@@ -226,22 +226,29 @@ public final class TestPki {
     command.addAll(args);
     command.addAll(List.of(
       "-keystore", keyStore.toString(), "-storetype", "PKCS12", "-storepass", password, "-noprompt"));
+    Process process = null;
     try {
-      Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-      String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      // 출력은 파일로 받아야 waitFor의 제한 시간이 동작한다. stdin을 닫아 입력 대기 대신 실패하게 한다.
+      Path output = Files.createTempFile(dir, "keytool-", ".log");
+      process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+      process.getOutputStream().close();
       if (!process.waitFor(60, TimeUnit.SECONDS)) {
-        process.destroyForcibly();
         throw new IllegalStateException("keytool timed out: " + args.getFirst());
       }
       if (process.exitValue() != 0) {
-        // 명령줄에는 저장소 비밀번호가 있으므로 출력에는 하위 명령과 keytool 메시지만 남긴다.
-        throw new IllegalStateException("keytool " + args.getFirst() + " failed: " + output);
+        // 명령줄에는 저장소 비밀번호가 있으므로 하위 명령과 keytool 메시지만 남기고 비밀번호는 가린다.
+        String message = new String(Files.readAllBytes(output), StandardCharsets.UTF_8).replace(password, "<redacted>");
+        throw new IllegalStateException("keytool " + args.getFirst() + " failed: " + message);
       }
     } catch (IOException e) {
       throw new IllegalStateException("failed to run keytool", e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("interrupted while running keytool", e);
+    } finally {
+      if (process != null && process.isAlive()) {
+        process.destroyForcibly();
+      }
     }
   }
 }

@@ -99,7 +99,7 @@ class G1aM1ScenarioTest {
     TlsTestClient.Result result = connect("SC-G1A-02", null);
 
     assertThat(result.clientCertificateSent()).isFalse();
-    assertRejectedByTls(result);
+    assertRejectedByTls(result, "certificate_required");
   }
 
   @Test
@@ -115,7 +115,7 @@ class G1aM1ScenarioTest {
     TlsTestClient.Result result = connect("SC-G1A-03", untrustedClient);
 
     assertThat(result.clientCertificateSent()).as("server must receive the certificate").isTrue();
-    assertRejectedByTls(result);
+    assertRejectedByTls(result, "certificate_unknown");
   }
 
   @Test
@@ -129,7 +129,7 @@ class G1aM1ScenarioTest {
     TlsTestClient.Result result = connect("SC-G1A-04", expiredClient);
 
     assertThat(result.clientCertificateSent()).as("server must receive the certificate").isTrue();
-    assertRejectedByTls(result);
+    assertRejectedByTls(result, "certificate_unknown");
   }
 
   private TlsTestClient.Result connect(String scenario, Path clientKeyStore) {
@@ -142,9 +142,13 @@ class G1aM1ScenarioTest {
     return result;
   }
 
-  private void assertRejectedByTls(TlsTestClient.Result result) {
+  // 기대 alert는 TLS 1.3에서 관찰한 JSSE 동작이다. 서버의 TLS 버전은 고정하지 않으므로 협상 버전이
+  // 다르면 기대값을 다시 정해야 한다. JSSE의 "Received fatal alert"는 서버가 보낸 alert를 뜻한다.
+  private void assertRejectedByTls(TlsTestClient.Result result, String expectedAlert) {
+    assertThat(result.protocol()).as("expected alerts were observed with TLS 1.3").isEqualTo("TLSv1.3");
     assertThat(result.status()).as("HTTP response must not be returned").isNull();
-    assertThat(result.failure()).isInstanceOf(SSLException.class);
+    assertThat(result.failure()).isInstanceOf(SSLException.class)
+      .hasMessageContaining("Received fatal alert: " + expectedAlert);
     assertThat(requestCounter.count.get()).as("request must not reach the application").isZero();
   }
 
