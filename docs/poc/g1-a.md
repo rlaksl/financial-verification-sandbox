@@ -49,7 +49,7 @@ M-1의 주체 DN 대조(tls_client_auth, SRC-09)는 이번 범위에서 구현�
 | 명령 | `poc/`에서 `./gradlew clean test` |
 | 환경 | Windows 11 x64, Eclipse Temurin 25.0.5.1+2, Gradle 9.9.4 (Wrapper, 배포본 SHA-256 고정), Spring Boot 4.2.0, Apache Tomcat 11.0.27 (실행 로그 기준) |
 | 결과 | 종료 코드 0. `G1aM1ScenarioTest` 4건, `ClientCertificateControllerTest` 2건 통과, 실패·건너뜀 0 (5절의 리뷰 대응 후 실행) |
-| 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 실패 원인). CI 산출물은 아직 없다 |
+| 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 실패 원인). 판정 근거는 이 로컬 실행 산출물이며, CI의 `poc-tests` 결과는 넣지 않았다 |
 
 ## 5. 실행 중 발견한 문제
 
