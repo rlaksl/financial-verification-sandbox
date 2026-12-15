@@ -65,13 +65,13 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 커밋 | 아래 결과 행의 테스트는 이 행을 마지막으로 고친 커밋의 코드로 실행했다. JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행했다(아래 이전 실행 증거) |
+| 커밋 | 실행 증거별 기준 커밋. a792ae1: `./gradlew clean test` 16건(`CrlConfigurationTest` 없음), JSSE 핸드셰이크 로그, 결함 주입. 9682986: `./gradlew clean test` 20건. 5ae4e6f: `./gradlew clean test` 20건(아래 결과 행) |
 | 명령 | `poc/`에서 `./gradlew clean test` |
 | 환경 | Windows 11 x64, Eclipse Temurin 25.0.5.1+2, Gradle 9.9.4 (Wrapper, 배포본 SHA-256 고정), Spring Boot 4.2.0, Apache Tomcat 11.0.27 (실행 로그 기준) |
-| 결과 | 종료 코드 0. `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건 통과, 실패·건너뜀 0 (Claude 자동 리뷰 대응 후 실행) |
+| 결과 | 종료 코드 0. `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건 통과, 실패·건너뜀 0 (커밋 5ae4e6f와 같은 코드로 로컬 실행) |
 | 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 거부 사유, 실패 원인). 판정 근거는 이 로컬 실행 산출물이며, CI의 `poc-tests` 결과는 넣지 않았다 |
 | JSSE 핸드셰이크 로그 | 같은 명령에 환경 변수 `JAVA_TOOL_OPTIONS=-Djavax.net.debug=ssl:handshake`를 주고 SC-G1A-05·07만 실행했다. 테스트 세션의 핸드셰이크 값이 들어 있어 저장소에 넣지 않았다 |
-| 이전 실행 증거 | 2절의 JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행한 증거이며 이후 다시 실행하지 않았다. `CrlConfigurationTest`는 그 뒤에 추가한 테스트로, 이 증거에 포함되지 않는다 |
+| 이전 실행 증거 | 2절의 JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행한 증거이며 9682986, 5ae4e6f에서 다시 실행하지 않았다. `CrlConfigurationTest`는 9682986에서 추가한 테스트로, 이 증거에 포함되지 않는다 |
 
 ## 5. 실행 중 발견한 문제
 
@@ -92,6 +92,7 @@ PR 리뷰에서 두 가지를 더 고쳤다.
 - TLS 1.2 협상 시의 동작은 확인하지 않았다. 기대 alert는 TLS 1.3에서 관찰한 JSSE(25.0.5.1)의 동작이며 명세가 정한 값으로 확인한 것이 아니다. 협상 버전이나 JDK가 바뀌면 기대값을 다시 확인한다.
 - keytool 실행의 시간 초과·인터럽트 처리는 실행으로 확인하지 않았다.
 - CRL은 기동할 때 지정한 파일 하나다. 실행 중 CRL 갱신, nextUpdate 경과, 폐기 정보를 얻지 못할 때의 정책(T-27), OCSP는 확인하지 않았다.
+- CRL 파일이 없거나 읽을 수 없을 때 실제 HTTPS 서버의 동작은 실행으로 확인하지 않았다. Tomcat `SSLUtilBase.getCRLs`가 파일을 열지 못하면 예외를 던지는 것은 소스로 확인했고(Tomcat 11.0.27), 그 예외로 서버 기동이 중단되는지는 확인하지 않았다.
 - 세션 재개 때 TLS 계층이 인증서 폐기를 다시 확인하는지는 실행으로 확인하지 않았다(미검증). JSSE 소스로는 재개 판단이 상대 인증서의 존재만 확인한다(SRC-51, 소스 확인).
 - SC-G1A-07의 재개 확인 중 JSSE 로그 근거는 로컬 실행에만 있다. CI에서는 인증서 선택 횟수로만 확인한다.
 - 고객사 상태는 메모리 구성이다. 등록할 때의 DN 중복 확인과 등록은 원자적이지 않다. 상태 변경과 동시에 처리되는 요청의 순서, 여러 인스턴스 사이의 반영은 다루지 않았다.
