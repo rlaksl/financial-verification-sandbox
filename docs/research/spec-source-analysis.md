@@ -26,6 +26,9 @@
 | spring-projects/spring-security | 7.2.0 | 00d500621a9561f353e63b596f4128230a70862c | 이 문서의 Spring Security 소스 사실 전부 |
 | spring-projects/spring-security | 7.1.1 | a825937b8175ee85872c49d9c7fc25eea8cff991 | 일부 파일만 개별 비교 (SRC-19) |
 | spring-projects/spring-data-redis | 4.2.0 | 5c390dbd32aa1fce6a064f87b8cc554b3beff83f | 캐시 writer, RedisCache |
+| apache/tomcat | 11.0.27 | 52f3b364e5882a5dbcfc42cb8313a7c2ae532c64 | 클라이언트 인증서 설정 (2.9절) |
+| spring-projects/spring-boot | v4.2.0 | 3a36e91f4d92d2e5986092baf8fa1e4848098f01 | Tomcat SSL 설정 (2.9절) |
+| openjdk/jdk25u | jdk-25.0.5.1+2 | d748fac9683a445a8d76c40f132a83604df82efb | SunJSSE early_data (2.9절) |
 
 고정 링크 형식: `https://github.com/spring-projects/spring-security/blob/<커밋>/<경로>#L<줄>`. 줄 번호는 위 태그 기준이다.
 
@@ -187,10 +190,25 @@ RFC 10070 원문에는 aud가 JSON 문자열이어야 하는지 배열이어도 
 | SPEC-61 | RFC 7523 | JWT 고객사 인증의 jti 포함 여부와 서버 측 재전송 방지의 규범 수준 | T-01 |
 | SPEC-62 | OpenID Connect Core 1.0 §9 | private_key_jwt의 jti 필수 여부와 1회 사용 요구의 규범 수준·적용 범위 | T-01 |
 | SPEC-63 | RFC 8705 | mTLS 고객사 인증, 인증서 바인딩 Access Token, 리소스 서버 검증 요구 | T-22, T-36, T-37, T-38 |
-| SPEC-64 | RFC 8446 | TLS 1.3 0-RTT Early Data의 재전송 특성 | T-28 |
-| SPEC-65 | RFC 8470 | HTTP에서의 Early Data 처리 | T-28 |
+
+SPEC-64·65는 1.8절에서 확인했다.
 
 Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기록), 적용 범위, 프로젝트 자체 정책을 구분해 기록한다. 확인 전까지 현재 정책은 자체 정책이다.
+
+### 1.8 RFC 8446·RFC 8470 (0-RTT Early Data)
+
+| 항목 | 내용 |
+| --- | --- |
+| 원문 | https://www.rfc-editor.org/rfc/rfc8446.txt (Standards Track, 2018년 8월), https://www.rfc-editor.org/rfc/rfc8470.txt (Standards Track, 2018년 9월) |
+| 확인 | 확인 (2026-12-15). 정오표 페이지에 RFC 8446이 RFC 9846으로 대체됐다고 표시된다. RFC 9846의 해당 절은 확인하지 않았다 (미확인) |
+| 정오표 | RFC 8446 §8·부록 E.5에 관한 정오표 없음. §4.2.10의 정오표(6146 등)는 아래 요지를 바꾸지 않는다. RFC 8470 정오표 없음 |
+
+| ID | 절 | 규범 수준 | 내용 | 관련 |
+| --- | --- | --- | --- | --- |
+| SPEC-64 | RFC 8446 §2.3, §4.2.10, §8, 부록 E.5 | 설명 / MUST / MUST NOT / SHOULD | 0-RTT 데이터는 전방 비밀성이 없고 연결 간 재전송 방지가 보장되지 않으며, TLS는 0-RTT의 재전송 보호를 본질적으로 제공하지 않는다(§2.3, §8). 서버는 early_data 확장을 무시하거나 HelloRetryRequest로 거절하거나 수락할 수 있고 수락이 의무는 아니다(§4.2.10). 0-RTT를 수락하는 서버는 단일 사용 티켓·ClientHello 기록 등으로 재전송 안전성을 제공해야 하며(SHOULD), 같은 0-RTT 핸드셰이크를 한 번만 수락해야 한다(MUST, §8). 애플리케이션 프로토콜은 사용을 정의한 프로필 없이 0-RTT를 쓰면 안 되고, TLS 구현은 애플리케이션이 명시적으로 요청하지 않으면 0-RTT 송수신을 켜면 안 된다(MUST NOT, 부록 E.5) | T-28, D-X73 |
+| SPEC-65 | RFC 8470 §3, §4, §5.1, §5.2, §6 | MUST / MUST NOT / SHOULD | 서버는 TLS 계층에서 early data 전체를 거절하거나, 핸드셰이크 완료 후로 처리를 미루거나, 425 (Too Early)로 개별 요청의 재시도를 요구할 수 있다(§3). 원 서버는 early data를 거절하거나 재전송 대응 기법을 구현해야 하고(MUST, §3), 핸드셰이크 완료 전에 early data에 따라 동작하면 안 된다(MUST NOT, §6.2). 클라이언트는 안전하지 않은 메서드를 early data로 보내면 안 된다(MUST NOT, §4). 핸드셰이크 완료 전에 요청을 전달하는 중개자는 `Early-Data: 1`을 붙여야 하고(MUST, §5.1), 이 헤더가 있고 안전하게 처리할 수 없는 요청은 425로 거부해야 한다(MUST, §5.2). 메서드의 안전성만으로 부작용이 없다고 볼 수는 없다(§3) | T-28, D-X73 |
+
+판단: 애플리케이션이 TLS를 직접 종료하는 PoC 구성에서 TLS 구현이 0-RTT를 지원하지 않으면 SC-G1A-08은 "해당 없음" 후보다. SunJSSE의 지원 여부 근거는 SRC-48이며, 판정은 SC-G1A-08 실행 때 한다.
 
 ---
 
@@ -221,7 +239,7 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 
 5분 갱신 조건이 있다는 사실과 폐기 반영 지연의 상한이 5분이라는 보장은 구분한다. 조회 실패·타임아웃 시 동작, 이전 캐시의 유지 여부, 등록 URL 변경의 반영, 다중 인스턴스 간 반영 차이를 확인하기 전에는 상한을 확정하지 않는다. 긴급 폐기는 이 갱신만으로 충족한다고 가정하지 않는다 (D-B04, FR-AUTH-07).
 
-미확인: 서블릿 컨테이너에서 CA 검증 없이 클라이언트 인증서를 요청하는 설정의 명칭과 동작.
+서블릿 컨테이너의 클라이언트 인증서 설정은 2.9절에 기록했다.
 
 ### 2.3 client_credentials 처리
 
@@ -288,6 +306,25 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SRC-31 | DPoP-Nonce, use_dpop_nonce | 0건 | T-06 |
 | SRC-32 | dpop_bound_access_tokens | 0건 | T-21 |
 
+### 2.9 서블릿 컨테이너의 클라이언트 인증서 설정 (Tomcat 11.0.27, Spring Boot 4.2.0, JDK 25.0.5.1)
+
+확인 일자 2026-12-15. 버전은 D-X04를 따른다. 줄 번호는 0.3절의 태그 기준이다.
+
+| ID | 위치 | 확인된 동작 | 관련 |
+| --- | --- | --- | --- |
+| SRC-43 | spring-boot `module/spring-boot-tomcat/.../tomcat/SslConnectorCustomizer.java` (154행), `module/spring-boot-web-server/.../web/server/Ssl.java` (421행) | `server.ssl.client-auth`의 NONE·WANT·NEED를 Tomcat `certificateVerification`의 `none`·`optional`·`required`로 바꾼다. 이 설정은 해당 호스트의 SSLHostConfig가 아직 없을 때만 적용된다(88 ~ 92행). `ClientAuth`에는 이 세 값뿐이라 `optionalNoCA`는 이 속성으로 설정할 수 없다. SSL 번들의 신뢰 저장소는 KeyStore 객체로 SSLHostConfig에 전달된다(164행) | T-36 |
+| SRC-44 | tomcat `java/org/apache/tomcat/util/net/AbstractEndpoint.java` (763 ~ 775행) | `REQUIRED`는 SSLEngine의 needClientAuth, `OPTIONAL`과 `OPTIONAL_NO_CA`는 둘 다 wantClientAuth를 켠다. 이 단계에서 두 optional 값은 구분되지 않는다 | T-36 |
+| SRC-45 | tomcat `java/org/apache/tomcat/util/net/SSLHostConfig.java` (1667 ~ 1683행) | `required`·`require`·`true`·`yes` → REQUIRED, `optional`·`want` → OPTIONAL, `optionalNoCA`·`optional_no_ca` → OPTIONAL_NO_CA, `none`·`false`·`no` → NONE. 그 밖의 값은 NONE으로 처리하지 않고 예외를 던진다 | T-36 |
+| SRC-46 | tomcat `java/org/apache/tomcat/util/net/SSLUtilBase.java` (479행, 550 ~ 572행) | 신뢰 관리자는 신뢰 저장소로 만든 TrustManagerFactory에서 얻으며 `certificateVerification` 값에 따라 분기하지 않는다. CRL 파일이나 OCSP를 설정하면 PKIX 폐기 확인이 켜진다 | T-36, T-27 |
+| SRC-47 | tomcat `java/org/apache/coyote/AbstractProcessor.java` (909행) | 핸드셰이크에서 받은 인증서 체인이 있으면 요청 속성 `jakarta.servlet.request.X509Certificate`에 넣는다. SRC-08이 이 속성을 읽는다 | T-36 |
+| SRC-48 | openjdk/jdk25u `src/java.base/share/classes/sun/security/ssl/SSLExtension.java` (315 ~ 317행, 530 ~ 543행) | early_data 확장은 "known but unsupported extension" 생성자로 정의되어 생성자·소비자가 없다 | T-28 |
+
+판단:
+- M-1 리스너는 `server.ssl.client-auth=need`(→ REQUIRED)와 고객사 CA만 넣은 신뢰 저장소로 구성한다. CA 검증과 유효기간 검증은 JSSE의 PKIX 검증에 맡긴다. 실행 결과는 [G1-a 결과](../poc/g1-a.md)에 있다.
+- SRC-48에 따라 SunJSSE는 0-RTT를 송수신하지 않는 것으로 보인다. 다른 SunJSSE 코드는 검색하지 않았으므로 단정하지 않는다.
+
+미확인: `OPTIONAL_NO_CA`에서 CA 검증을 생략하는 실제 동작. SRC-44·46의 두 파일에서는 이 값으로 분기하는 코드를 찾지 못했다. M-2 구성(G2)에서 실행으로 확인한다.
+
 ---
 
 ## 3. Spring Data Redis 소스 (4.2.0)
@@ -319,10 +356,10 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SPEC-60 (RFC 7519 aud 정의) | 미확인 | D-X11 자체 강화 확정 전 |
 | SPEC-61, SPEC-62 (jti 요구 수준) | 미확인 | G4·G5 착수 전 |
 | SPEC-63 (RFC 8705) | 미확인 | G3-a·G3-b 착수 전 |
-| SPEC-64, SPEC-65 (0-RTT) | 미확인 | G1-a 착수 전 |
+| SPEC-64, SPEC-65 (0-RTT) | 확인 (1.8절). RFC 9846의 대응 절은 미확인 | G1-a 착수 전 |
 | Assertion 검증기의 JWK Set 캐시 | 미확인 | U-30 결정 전 |
 | 자체 서명 검증기의 조회 실패·URL 변경 동작 | 미확인 | G2 |
-| 서블릿 컨테이너의 클라이언트 인증서 설정 | 미확인 | G1-a, G2 착수 전 |
+| 서블릿 컨테이너의 클라이언트 인증서 설정 | M-1 구성 확인 (2.9절). `optionalNoCA`의 CA 미검증 동작은 미확인 | G1-a, G2 착수 전 |
 | 토큰 커스터마이저 결합 방식 | 미확인 | G4 |
 | 검증기 문맥의 DPoP Proof 접근 | 미확인 | G5 |
 | aud 원래 표현의 보존 | 미확인 | D-X11 자체 강화 채택 시 |

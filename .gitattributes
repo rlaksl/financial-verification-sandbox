@@ -1,3 +1,7 @@
 # Shell scripts and Git hooks must keep LF so Git Bash runs them on Windows (core.autocrlf=true).
 *.sh text eol=lf
 scripts/hooks/* text eol=lf
+# Gradle Wrapper
+poc/gradlew text eol=lf
+poc/gradlew.bat text eol=crlf
+poc/gradle/wrapper/gradle-wrapper.jar binary

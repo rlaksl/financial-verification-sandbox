@@ -28,3 +28,8 @@ replay_pid*
 
 # IntelliJ IDEA
 .idea/
+
+# Gradle
+.gradle/
+build/
+!poc/gradle/wrapper/gradle-wrapper.jar
