@@ -3,7 +3,9 @@
 # When it runs (H-41): only when the repository owner adds the label "ai-review" to a pull request,
 # or manually. Opening a PR, marking it ready and pushing to it start no review. To review a new
 # commit, remove the label and add it again; a commit that was already reviewed is skipped, so a
-# second review of the same commit is a manual run.
+# second review of the same commit is a manual run. A label run reviews only the commit the label
+# was added to: if a newer commit was pushed before the run started, the run is skipped. A model
+# call that has already started is not stopped; "post" then discards its result.
 #
 # Trust boundary (docs/process/ci-cd.md section 4):
 # - pull_request_target runs this file and the scripts from main, so a PR cannot change them.
@@ -88,9 +90,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
           MANUAL: ${{ github.event_name == 'workflow_dispatch' && '--manual' || '' }}
+          # The commit the label was added to. Empty for a manual run; a label run without it is skipped.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -u
-          python3 -B -I scripts/claude_review.py prepare --pr "$PR_NUMBER" --request "$RUNNER_TEMP/request.json" ${MANUAL:+"$MANUAL"}
+          python3 -B -I scripts/claude_review.py prepare --pr "$PR_NUMBER" --request "$RUNNER_TEMP/request.json" ${MANUAL:+"$MANUAL"} ${HEAD_SHA:+--head-sha "$HEAD_SHA"}
 
       - name: Install the Anthropic SDK (pinned hashes)
         if: steps.prepare.outputs.ready == 'true'

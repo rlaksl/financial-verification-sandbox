@@ -65,7 +65,7 @@
 
 | 항목 | 조건 |
 | --- | --- |
-| 트리거 | `pull_request_target`의 `labeled`와 수동 실행 `workflow_dispatch`만 쓴다. 리뷰 Job은 저장소 소유자가 `ai-review` 라벨을 붙였을 때만 실행하고, 라벨 이름과 붙인 사람은 Workflow 조건에서만 확인한다. PR 생성, Ready for review, 추가 Push로는 실행하지 않는다 (H-41). 수동 시험 단계는 두지 않는다 (H-36). 댓글 이벤트는 받지 않는다 |
+| 트리거 | `pull_request_target`의 `labeled`와 수동 실행 `workflow_dispatch`만 쓴다. 리뷰 Job은 저장소 소유자가 `ai-review` 라벨을 붙였을 때만 실행하고, 라벨 이름과 붙인 사람은 Workflow 조건에서만 확인한다. 라벨 이벤트의 head SHA를 스크립트에 넘기고, 스크립트는 그 SHA가 없거나 PR의 현재 head와 다르면 모델을 호출하지 않고 건너뛴다. PR 생성, Ready for review, 추가 Push로는 실행하지 않는다 (H-41). 수동 시험 단계는 두지 않는다 (H-36). 댓글 이벤트는 받지 않는다 |
 | 이벤트 허용 범위 | GitHub는 공개 저장소의 `pull_request_target`을 기본 차단한다고 안내한다(명세 확인). 이 Workflow 파일에만 허용하고 저장소 전체의 제한은 풀지 않는다. 이벤트 정책은 저장소 소유자가 설정한다. 파일 단위로 허용할 수 없으면 전체에 허용하지 않고 결정을 요청한다 |
 | 실행 코드 | main을 체크아웃해 실행한다. PR은 Git 객체로만 가져와 텍스트로 읽고, 체크아웃하거나 빌드·실행하지 않는다 |
 | 리뷰 Job | `contents: read`, `pull-requests: read`. Environment `claude-review`(main만 허용)를 쓰고, API Key는 모델 호출 단계의 환경 변수로만 전달한다. 패키지 설치 단계에는 전달하지 않는다 |

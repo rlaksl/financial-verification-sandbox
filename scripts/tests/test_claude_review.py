@@ -124,6 +124,9 @@ class RepoTest(unittest.TestCase):
 
 class PrepareTest(RepoTest):
     def prepare(self, *extra):
+        # A label run passes the commit the label was added to; here that is the current head.
+        if "--manual" not in extra and "--head-sha" not in extra:
+            extra += ("--head-sha", (self.github.pr.get("head") or {}).get("sha", "unknown"))
         return self.run_main("prepare", "--pr", "7", "--request", self.request, *extra)
 
     def load_request(self):
@@ -218,6 +221,25 @@ class PrepareTest(RepoTest):
         self.assert_skipped("already reviewed")
         self.prepare("--manual")
         self.assertEqual(self.outputs()["ready"], "true")
+
+    def test_label_run_without_the_labeled_commit_is_skipped(self):
+        self.open_pr({"app.py": "x\n"})
+        rc, out = self.run_main("prepare", "--pr", "7", "--request", self.request)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("requested commit is unknown", out)
+        self.assertEqual(self.outputs(), {"ready": "false"})
+        self.assertFalse(os.path.exists(self.request))
+
+    def test_commit_pushed_after_the_label_is_not_reviewed(self):
+        labeled = self.open_pr({"app.py": "x\n"})
+        self.github.pr["head"] = dict(self.github.pr["head"], sha="b" * 40)
+        self.assert_skipped("newer commit than the labeled one", "--head-sha", labeled)
+
+    def test_manual_run_needs_no_labeled_commit(self):
+        sha = self.open_pr({"app.py": "x\n"})
+        rc, out = self.run_main("prepare", "--pr", "7", "--request", self.request, "--manual")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.outputs(), {"ready": "true", "head_sha": sha})
 
     def test_review_of_an_older_commit_does_not_count(self):
         self.open_pr({"app.py": "x\n"})

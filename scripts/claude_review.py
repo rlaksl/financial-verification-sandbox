@@ -236,8 +236,15 @@ def prepare(args):
     pr = json.loads(gh("repos/%s/pulls/%d" % (repo, args.pr)))
     head_sha = pr["head"]["sha"]
     reason = skip_reason(pr, repo, args.manual)
-    if reason is None and not args.manual and already_reviewed(repo, args.pr, head_sha):
-        reason = "this commit was already reviewed"
+    # A label run reviews only the commit the label was added to. A commit pushed after it was not
+    # requested, and without the requested commit nothing is reviewed.
+    if reason is None and not args.manual:
+        if not args.head_sha:
+            reason = "the requested commit is unknown"
+        elif args.head_sha != head_sha:
+            reason = "the PR has a newer commit than the labeled one"
+        elif already_reviewed(repo, args.pr, head_sha):
+            reason = "this commit was already reviewed"
     if reason:
         print("skipped: %s" % reason)
         write_output("ready", "false")
@@ -458,6 +465,7 @@ def main(argv):
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--request", required=True, help="file to write the model input to")
     p.add_argument("--manual", action="store_true", help="also review drafts and reviewed commits")
+    p.add_argument("--head-sha", help="the commit the label was added to; required unless --manual")
     p.set_defaults(run=prepare)
     p = commands.add_parser("review")
     p.add_argument("--request", required=True)
