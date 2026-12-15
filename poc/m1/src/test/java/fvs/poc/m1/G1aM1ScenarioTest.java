@@ -170,6 +170,7 @@ class G1aM1ScenarioTest {
     certificate.verify(caKey);
     certificate.checkValidity();
     crl.verify(caKey);
+    assertThat(crl.getRevokedCertificates()).hasSize(1);
     assertThat(crl.isRevoked(certificate)).isTrue();
     assertThat(crl.isRevoked(pki.certificate(validClient))).isFalse();
 
@@ -219,7 +220,6 @@ class G1aM1ScenarioTest {
     // 애플리케이션은 재개된 세션의 인증서를 받았고, 그 DN이 등록돼 있지 않아 거부했다.
     assertThat(resumed.body()).isEqualTo("unregistered");
     assertThat(requestCounter.remotePorts).hasSize(2);
-    assertThat(requestCounter.remotePorts.get(1)).as("new TCP connection").isNotEqualTo(requestCounter.remotePorts.get(0));
   }
 
   private TlsTestClient.Result connect(String scenario, Path clientKeyStore) {

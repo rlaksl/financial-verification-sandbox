@@ -65,10 +65,10 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 커밋 | 이 문서를 추가한 커밋 |
+| 커밋 | 아래 결과 행의 테스트는 이 행을 마지막으로 고친 커밋의 코드로 실행했다. JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행했다(아래 이전 실행 증거) |
 | 명령 | `poc/`에서 `./gradlew clean test` |
 | 환경 | Windows 11 x64, Eclipse Temurin 25.0.5.1+2, Gradle 9.9.4 (Wrapper, 배포본 SHA-256 고정), Spring Boot 4.2.0, Apache Tomcat 11.0.27 (실행 로그 기준) |
-| 결과 | 종료 코드 0. `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건 통과, 실패·건너뜀 0 (`CrlConfigurationTest` 추가 후 실행) |
+| 결과 | 종료 코드 0. `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건 통과, 실패·건너뜀 0 (Claude 자동 리뷰 대응 후 실행) |
 | 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 거부 사유, 실패 원인). 판정 근거는 이 로컬 실행 산출물이며, CI의 `poc-tests` 결과는 넣지 않았다 |
 | JSSE 핸드셰이크 로그 | 같은 명령에 환경 변수 `JAVA_TOOL_OPTIONS=-Djavax.net.debug=ssl:handshake`를 주고 SC-G1A-05·07만 실행했다. 테스트 세션의 핸드셰이크 값이 들어 있어 저장소에 넣지 않았다 |
 | 이전 실행 증거 | 2절의 JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행한 증거이며 이후 다시 실행하지 않았다. `CrlConfigurationTest`는 그 뒤에 추가한 테스트로, 이 증거에 포함되지 않는다 |
