@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -104,6 +105,23 @@ public final class TestPki {
     return keyStore;
   }
 
+  /**
+   * issuer가 서명한 CRL 파일을 만든다. revoked가 없으면 빈 CRL이다.
+   *
+   * <p>keytool {@code -gencrl}의 {@code -id}는 일련번호를 10진수로 받는다 (Temurin 25.0.5.1에서 실행 확인).
+   */
+  public Path crl(Path issuer, String name, X509Certificate... revoked) {
+    Path crl = dir.resolve(name + ".crl");
+    List<String> args = new ArrayList<>(List.of(
+      "-gencrl", "-alias", ALIAS, "-sigalg", "SHA256withECDSA", "-file", crl.toString()));
+    for (X509Certificate certificate : revoked) {
+      args.add("-id");
+      args.add(certificate.getSerialNumber().toString());
+    }
+    keytool(issuer, args);
+    return crl;
+  }
+
   /** 주어진 신원들의 인증서(체인의 첫 인증서)만 신뢰하는 PKCS12 신뢰 저장소를 만든다. */
   public Path trustStore(String name, Path... trusted) {
     Path trustStore = dir.resolve(name + ".p12");
@@ -136,12 +154,21 @@ public final class TestPki {
    * 보낸다.
    */
   public SSLContext sslContext(Path keyStore, Path trustStore) {
+    return sslContext(keyStore, trustStore, new AtomicInteger());
+  }
+
+  /**
+   * certificateSelections에 서버의 인증서 요청을 받아 클라이언트 인증서를 고른 횟수를 센다. TLS 1.3 세션
+   * 재개에서는 서버가 인증서를 요청하지 않으므로 늘지 않는다 (SC-G1A-07).
+   */
+  public SSLContext sslContext(Path keyStore, Path trustStore, AtomicInteger certificateSelections) {
     try {
       KeyManager[] keyManagers = null;
       if (keyStore != null) {
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(load(keyStore), password.toCharArray());
-        keyManagers = new KeyManager[] {new FixedAliasKeyManager((X509KeyManager) kmf.getKeyManagers()[0])};
+        keyManagers = new KeyManager[] {
+          new FixedAliasKeyManager((X509KeyManager) kmf.getKeyManagers()[0], certificateSelections)};
       }
       TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
       tmf.init(load(trustStore));
@@ -179,18 +206,22 @@ public final class TestPki {
   private static final class FixedAliasKeyManager extends X509ExtendedKeyManager {
 
     private final X509KeyManager delegate;
+    private final AtomicInteger selections;
 
-    FixedAliasKeyManager(X509KeyManager delegate) {
+    FixedAliasKeyManager(X509KeyManager delegate, AtomicInteger selections) {
       this.delegate = delegate;
+      this.selections = selections;
     }
 
     @Override
     public String chooseClientAlias(String[] keyType, Principal[] issuers, Socket socket) {
+      selections.incrementAndGet();
       return ALIAS;
     }
 
     @Override
     public String chooseEngineClientAlias(String[] keyType, Principal[] issuers, SSLEngine engine) {
+      selections.incrementAndGet();
       return ALIAS;
     }
 

@@ -27,8 +27,8 @@
 | spring-projects/spring-security | 7.1.1 | a825937b8175ee85872c49d9c7fc25eea8cff991 | 일부 파일만 개별 비교 (SRC-19) |
 | spring-projects/spring-data-redis | 4.2.0 | 5c390dbd32aa1fce6a064f87b8cc554b3beff83f | 캐시 writer, RedisCache |
 | apache/tomcat | 11.0.27 | 52f3b364e5882a5dbcfc42cb8313a7c2ae532c64 | 클라이언트 인증서 설정 (2.9절) |
-| spring-projects/spring-boot | v4.2.0 | 3a36e91f4d92d2e5986092baf8fa1e4848098f01 | Tomcat SSL 설정 (2.9절) |
-| openjdk/jdk25u | jdk-25.0.5.1+2 | d748fac9683a445a8d76c40f132a83604df82efb | SunJSSE early_data (2.9절) |
+| spring-projects/spring-boot | v4.2.0 | 3a36e91f4d92d2e5986092baf8fa1e4848098f01 | Tomcat SSL 설정, 커넥터 커스터마이저 적용 순서 (2.9절) |
+| openjdk/jdk25u | jdk-25.0.5.1+2 | d748fac9683a445a8d76c40f132a83604df82efb | SunJSSE early_data, 클라이언트 인증서 거부 alert, TLS 1.3 세션 재개 (2.9절) |
 
 고정 링크 형식: `https://github.com/spring-projects/spring-security/blob/<커밋>/<경로>#L<줄>`. 줄 번호는 위 태그 기준이다.
 
@@ -207,8 +207,11 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | --- | --- | --- | --- | --- |
 | SPEC-64 | RFC 8446 §2.3, §4.2.10, §8, 부록 E.5 | 설명 / MUST / MUST NOT / SHOULD | 0-RTT 데이터는 전방 비밀성이 없고 연결 간 재전송 방지가 보장되지 않으며, TLS는 0-RTT의 재전송 보호를 본질적으로 제공하지 않는다(§2.3, §8). 서버는 early_data 확장을 무시하거나 HelloRetryRequest로 거절하거나 수락할 수 있고 수락이 의무는 아니다(§4.2.10). 0-RTT를 수락하는 서버는 단일 사용 티켓·ClientHello 기록 등으로 재전송 안전성을 제공해야 하며(SHOULD), 같은 0-RTT 핸드셰이크를 한 번만 수락해야 한다(MUST, §8). 애플리케이션 프로토콜은 사용을 정의한 프로필 없이 0-RTT를 쓰면 안 되고, TLS 구현은 애플리케이션이 명시적으로 요청하지 않으면 0-RTT 송수신을 켜면 안 된다(MUST NOT, 부록 E.5) | T-28, D-X73 |
 | SPEC-65 | RFC 8470 §3, §4, §5.1, §5.2, §6 | MUST / MUST NOT / SHOULD | 서버는 TLS 계층에서 early data 전체를 거절하거나, 핸드셰이크 완료 후로 처리를 미루거나, 425 (Too Early)로 개별 요청의 재시도를 요구할 수 있다(§3). 원 서버는 early data를 거절하거나 재전송 대응 기법을 구현해야 하고(MUST, §3), 핸드셰이크 완료 전에 early data에 따라 동작하면 안 된다(MUST NOT, §6.2). 클라이언트는 안전하지 않은 메서드를 early data로 보내면 안 된다(MUST NOT, §4). 핸드셰이크 완료 전에 요청을 전달하는 중개자는 `Early-Data: 1`을 붙여야 하고(MUST, §5.1), 이 헤더가 있고 안전하게 처리할 수 없는 요청은 425로 거부해야 한다(MUST, §5.2). 메서드의 안전성만으로 부작용이 없다고 볼 수는 없다(§3) | T-28, D-X73 |
+| SPEC-66 | RFC 8446 §4.2.10 첫 문단, §4.6.1 | MUST / 설명 | 클라이언트는 사용하는 PSK에 early data가 허용된 경우에 첫 비행에서 Application Data를 보낼 수 있고, 보내면 pre_shared_key와 early_data 확장을 함께 보내야 한다(MUST, §4.2.10). NewSessionTicket에 정의된 확장은 early_data 하나이며, 이 확장은 그 티켓으로 0-RTT 데이터를 보낼 수 있음을 나타내고 max_early_data_size를 담는다(§4.6.1) | T-28 |
 
-판단: 애플리케이션이 TLS를 직접 종료하는 PoC 구성에서 TLS 구현이 0-RTT를 지원하지 않으면 SC-G1A-08은 "해당 없음" 후보다. SunJSSE의 지원 여부 근거는 SRC-48이며, 판정은 SC-G1A-08 실행 때 한다.
+판단: 애플리케이션이 TLS를 직접 종료하는 PoC 구성에서 TLS 구현이 0-RTT를 지원하지 않으면 SC-G1A-08은 "해당 없음" 후보다. SunJSSE의 지원 여부 근거는 SRC-48이며, SC-G1A-08의 판정은 G1-a에서 한다.
+
+판단 (SPEC-66): early_data 확장이 없는 NewSessionTicket의 PSK로는 early data가 허용되지 않으므로 규칙을 지키는 클라이언트는 그 티켓으로 0-RTT를 보낼 수 없다. SC-G1A-08 판정 결과는 [G1-a 결과](../poc/g1-a.md)에 있다.
 
 ---
 
@@ -318,10 +321,16 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SRC-46 | tomcat `java/org/apache/tomcat/util/net/SSLUtilBase.java` (479행, 550 ~ 572행) | 신뢰 관리자는 신뢰 저장소로 만든 TrustManagerFactory에서 얻으며 `certificateVerification` 값에 따라 분기하지 않는다. CRL 파일이나 OCSP를 설정하면 PKIX 폐기 확인이 켜진다 | T-36, T-27 |
 | SRC-47 | tomcat `java/org/apache/coyote/AbstractProcessor.java` (909행) | 핸드셰이크에서 받은 인증서 체인이 있으면 요청 속성 `jakarta.servlet.request.X509Certificate`에 넣는다. SRC-08이 이 속성을 읽는다 | T-36 |
 | SRC-48 | openjdk/jdk25u `src/java.base/share/classes/sun/security/ssl/SSLExtension.java` (315 ~ 317행, 530 ~ 543행) | early_data 확장은 "known but unsupported extension" 생성자로 정의되어 생성자·소비자가 없다 | T-28 |
+| SRC-49 | spring-boot `module/spring-boot-tomcat/.../tomcat/TomcatWebServerFactory.java` (454 ~ 478행), `.../tomcat/autoconfigure/servlet/TomcatServletWebServerAutoConfiguration.java` (59 ~ 64행) | 커넥터 설정에서 SSL 번들을 적용(`customizeSsl`)한 뒤 등록된 TomcatConnectorCustomizer를 실행한다. 자동 구성은 TomcatConnectorCustomizer 빈을 팩토리에 넣는다 | T-27, T-36 |
+| SRC-50 | openjdk/jdk25u `src/java.base/share/classes/sun/security/ssl/CertificateMessage.java` (1214 ~ 1240행) | TLS 1.3 서버는 클라이언트 인증서 체인을 신뢰 관리자로 검증하고, CertificateException이면 원인과 관계없이 certificate_unknown alert로 끝낸다 | T-27, T-36 |
+| SRC-51 | openjdk/jdk25u `src/java.base/share/classes/sun/security/ssl/PreSharedKeyExtension.java` (431 ~ 505행) | 서버의 TLS 1.3 세션 재개 판단(`canRejoin`)은 클라이언트 인증이 필수일 때 재개할 세션에 상대 인증서가 있는지만 확인한다. 이 함수에는 인증서 체인을 다시 검증하거나 폐기를 확인하는 코드가 없다 | T-27 |
+| SRC-52 | openjdk/jdk25u `src/java.base/share/classes/sun/security/ssl/NewSessionTicket.java` (164 ~ 173행, 453행, 473행) | TLS 1.3 서버가 만드는 NewSessionTicket은 빈 확장 목록으로 생성되며 early_data(max_early_data_size)를 넣는 코드가 없다 | T-28 |
 
 판단:
 - M-1 리스너는 `server.ssl.client-auth=need`(→ REQUIRED)와 고객사 CA만 넣은 신뢰 저장소로 구성한다. CA 검증과 유효기간 검증은 JSSE의 PKIX 검증에 맡긴다. 실행 결과는 [G1-a 결과](../poc/g1-a.md)에 있다.
 - SRC-48에 따라 SunJSSE는 0-RTT를 송수신하지 않는 것으로 보인다. 다른 SunJSSE 코드는 검색하지 않았으므로 단정하지 않는다.
+- M-1의 CA 폐기 확인은 TomcatConnectorCustomizer(E2)로 SSLHostConfig에 CRL 파일을 지정해 켠다(SRC-46, SRC-49). TLS 1.3 서버의 alert는 거부 원인을 구분하지 않으므로(SRC-50) 원인은 시나리오의 전제 확인으로 구분한다.
+- SRC-51에 따르면 세션 재개는 TLS 계층에서 인증서 폐기를 다시 확인하지 않는 것으로 보인다. 소스 확인이며 실행으로 확인하지 않았다.
 
 미확인: `OPTIONAL_NO_CA`에서 CA 검증을 생략하는 실제 동작. SRC-44·46의 두 파일에서는 이 값으로 분기하는 코드를 찾지 못했다. M-2 구성(G2)에서 실행으로 확인한다.
 
@@ -356,7 +365,7 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SPEC-60 (RFC 7519 aud 정의) | 미확인 | D-X11 자체 강화 확정 전 |
 | SPEC-61, SPEC-62 (jti 요구 수준) | 미확인 | G4·G5 착수 전 |
 | SPEC-63 (RFC 8705) | 미확인 | G3-a·G3-b 착수 전 |
-| SPEC-64, SPEC-65 (0-RTT) | 확인 (1.8절). RFC 9846의 대응 절은 미확인 | G1-a 착수 전 |
+| SPEC-64, SPEC-65, SPEC-66 (0-RTT) | 확인 (1.8절). RFC 9846의 대응 절은 미확인 | G1-a 착수 전 |
 | Assertion 검증기의 JWK Set 캐시 | 미확인 | U-30 결정 전 |
 | 자체 서명 검증기의 조회 실패·URL 변경 동작 | 미확인 | G2 |
 | 서블릿 컨테이너의 클라이언트 인증서 설정 | M-1 구성 확인 (2.9절). `optionalNoCA`의 CA 미검증 동작은 미확인 | G1-a, G2 착수 전 |
