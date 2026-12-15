@@ -1,8 +1,13 @@
 package fvs.poc.scenarios;
 
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -32,6 +37,18 @@ public final class TlsTestClient {
   }
 
   public static Result get(SSLContext context, String host, int port, String path) {
+    return send(context, host, port, path, null).getFirst();
+  }
+
+  /**
+   * 한 TLS 연결에서 요청을 두 번 보내고 두 요청 사이에 between을 실행한다 (SC-G1A-06: 연결 유지 중 상태 변경).
+   * 핸드셰이크에 실패하거나 첫 요청이 응답을 받지 못하면 결과는 하나다.
+   */
+  public static List<Result> getTwice(SSLContext context, String host, int port, String path, Runnable between) {
+    return send(context, host, port, path, between);
+  }
+
+  private static List<Result> send(SSLContext context, String host, int port, String path, Runnable between) {
     try (SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket(host, port)) {
       socket.setSoTimeout(TIMEOUT_MILLIS);
       SSLParameters parameters = socket.getSSLParameters();
@@ -41,33 +58,69 @@ public final class TlsTestClient {
       try {
         socket.startHandshake();
       } catch (IOException e) {
-        return new Result(false, false, null, null, null, e);
+        return List.of(new Result(false, false, null, null, null, e));
       }
       String protocol = socket.getSession().getProtocol();
       boolean certificateSent = socket.getSession().getLocalCertificates() != null;
 
-      try {
-        OutputStream out = socket.getOutputStream();
-        String request = "GET " + path + " HTTP/1.1\r\nHost: " + host + ":" + port
-          + "\r\nConnection: close\r\n\r\n";
-        out.write(request.getBytes(StandardCharsets.US_ASCII));
-        out.flush();
-        String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        return parse(certificateSent, protocol, response);
-      } catch (IOException e) {
-        return new Result(true, certificateSent, protocol, null, null, e);
+      List<Result> results = new ArrayList<>();
+      results.add(exchange(socket, host, port, path, between == null, certificateSent, protocol));
+      if (between != null && results.getFirst().status() != null) {
+        between.run();
+        results.add(exchange(socket, host, port, path, true, certificateSent, protocol));
       }
+      return results;
     } catch (IOException e) {
-      return new Result(false, false, null, null, null, e);
+      return List.of(new Result(false, false, null, null, null, e));
     }
   }
 
-  private static Result parse(boolean certificateSent, String protocol, String response) throws IOException {
-    int headerEnd = response.indexOf("\r\n\r\n");
-    if (!response.startsWith("HTTP/1.1 ") || headerEnd < 0) {
+  private static Result exchange(SSLSocket socket, String host, int port, String path, boolean last,
+    boolean certificateSent, String protocol) {
+    try {
+      OutputStream out = socket.getOutputStream();
+      String request = "GET " + path + " HTTP/1.1\r\nHost: " + host + ":" + port + "\r\n"
+        + (last ? "Connection: close\r\n" : "") + "\r\n";
+      out.write(request.getBytes(StandardCharsets.US_ASCII));
+      out.flush();
+      return read(socket.getInputStream(), certificateSent, protocol);
+    } catch (IOException e) {
+      return new Result(true, certificateSent, protocol, null, null, e);
+    }
+  }
+
+  // 같은 연결에서 다음 응답을 읽을 수 있도록 헤더 끝까지 읽은 뒤 본문은 Content-Length만큼만 읽는다.
+  private static Result read(InputStream in, boolean certificateSent, String protocol) throws IOException {
+    ByteArrayOutputStream head = new ByteArrayOutputStream();
+    int lastFour = 0;
+    while (lastFour != 0x0D0A0D0A) {
+      int b = in.read();
+      if (b < 0) {
+        throw new EOFException("connection closed before the end of the response header");
+      }
+      head.write(b);
+      lastFour = (lastFour << 8) | b;
+    }
+    String header = head.toString(StandardCharsets.US_ASCII);
+    if (!header.startsWith("HTTP/1.1 ")) {
       throw new IOException("not an HTTP/1.1 response");
     }
-    int status = Integer.parseInt(response.substring(9, 12));
-    return new Result(true, certificateSent, protocol, status, response.substring(headerEnd + 4), null);
+    int status = Integer.parseInt(header.substring(9, 12));
+    int length = contentLength(header);
+    byte[] body = in.readNBytes(length);
+    if (body.length != length) {
+      throw new EOFException("connection closed before the end of the response body");
+    }
+    return new Result(true, certificateSent, protocol, status, new String(body, StandardCharsets.UTF_8), null);
+  }
+
+  private static int contentLength(String header) throws IOException {
+    for (String line : header.split("\r\n")) {
+      int colon = line.indexOf(':');
+      if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("Content-Length")) {
+        return Integer.parseInt(line.substring(colon + 1).trim());
+      }
+    }
+    throw new IOException("response without Content-Length");
   }
 }
