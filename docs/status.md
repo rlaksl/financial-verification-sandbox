@@ -10,7 +10,7 @@
 - 초기 저장소 설정과 설계 문서 기준선(#5), GitHub Projects·Milestone·Sprint 1 설정을 완료했다.
 - 개발 도구로 비밀값 검사 Hook, CI(`pr-title`, `secret-scan`, `check-docs`, `script-tests`), Rulesets를 구성했다 (#9). 부트스트랩 예외(D-O28)는 2026-11-28에 종료했다.
 - Phase 0 종료 조건([release.md](process/release.md) 2절)을 확인했고 Phase 1 착수 전 결정을 마쳤다 (#11, H-37). 종료 태그 `phase-0-complete`는 이 기록이 병합된 main 커밋에 만든다.
-- G1-a 선행 확인(SPEC-64·65, Tomcat 클라이언트 인증서 설정)을 마치고 PoC 공통 골격(`poc/`)과 M-1 리스너를 구현했다. SC-G1A-01 ~ 04(M-1)를 실제 TLS 연결로 실행했다 ([G1-a 결과](poc/g1-a.md)).
+- G1-a 선행 확인(SPEC-64·65, Tomcat 클라이언트 인증서 설정)을 마치고 PoC 공통 골격(`poc/`)과 M-1 리스너를 구현했다. SC-G1A-01 ~ 04(M-1)를 실제 TLS 연결로 실행했다 ([G1-a 결과](poc/g1-a.md)). PoC 테스트는 CI의 `poc-tests` Job에서도 실행한다(#32). 필수 상태 검사 등록은 하지 않았다.
 - **요구사항·기술 쟁점 중 실행 검증을 완료한 항목은 없다.** 개발 도구 검증은 아래 "검증 상태"에 따로 적는다.
 
 ## 완료한 작업

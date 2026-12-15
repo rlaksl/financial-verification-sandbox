@@ -12,6 +12,10 @@
 #   rule for workflow changes and owner review.
 # - No secrets are used. The read-only GITHUB_TOKEN is passed only to the install step
 #   (gh release verify-asset). Checkouts do not persist credentials.
+# - poc-tests is different on purpose: it builds and runs the PR's own PoC code and tests, because
+#   that code is what it verifies. It gets no secrets; the read-only GITHUB_TOKEN is used only by
+#   the checkout, which does not persist it. The Gradle Wrapper JAR must
+#   match Gradle's published checksum and the distribution must come from services.gradle.org.
 
 name: ci
 
@@ -157,3 +161,48 @@ jobs:
           export FVS_TEST_BETTERLEAKS_SHA256
           # The test aborts unless this hash is pinned in trusted/scripts/secret-scan.sh.
           bash trusted/scripts/tests/test_secret_scan.sh
+
+  poc-tests:
+    name: poc-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Java (D-X04)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.5.1+2'
+
+      - name: Check the Gradle Wrapper
+        working-directory: poc
+        run: |
+          set -eu
+          props=gradle/wrapper/gradle-wrapper.properties
+          url=$(sed -n 's/^distributionUrl=//p' "$props" | sed 's/\\:/:/g')
+          echo "$url" | grep -Eq '^https://services\.gradle\.org/distributions/gradle-[0-9][0-9A-Za-z.-]*-bin\.zip$' \
+            || { echo "::error::distributionUrl must be an official Gradle distribution"; exit 1; }
+          grep -Eq '^distributionSha256Sum=[0-9a-f]{64}$' "$props" || { echo "::error::distributionSha256Sum is required"; exit 1; }
+          expected=$(curl -fsSL "${url%-bin.zip}-wrapper.jar.sha256")
+          actual=$(sha256sum gradle/wrapper/gradle-wrapper.jar | cut -d' ' -f1)
+          echo "wrapper: $url"
+          echo "gradle-wrapper.jar: $actual"
+          [ "$expected" = "$actual" ] || { echo "::error::gradle-wrapper.jar does not match Gradle's published checksum"; exit 1; }
+
+      - name: Run PoC tests
+        working-directory: poc
+        run: ./gradlew test --no-daemon
+
+      - name: Keep test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: poc-test-results
+          path: poc/*/build/test-results/test/*.xml
+          if-no-files-found: warn
+          retention-days: 30
