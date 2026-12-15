@@ -70,6 +70,7 @@ class RepoTest(unittest.TestCase):
         self.git(self.tmp, "clone", "-q", "origin", "main")
         self.output = os.path.join(self.tmp, "output")
         self.request = os.path.join(self.tmp, "request.json")
+        self.result = os.path.join(self.tmp, "result.json")
         for patcher in (mock.patch.object(cr, "ROOT", self.main),
                         mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "GITHUB_OUTPUT": self.output})):
             patcher.start()
@@ -109,8 +110,10 @@ class RepoTest(unittest.TestCase):
 
     def run_main(self, *args, result=None):
         out = io.StringIO()
-        env = {} if result is None else {"REVIEW_RESULT": result if isinstance(result, str) else json.dumps(result)}
-        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out):
+        if result is not None:
+            with open(self.result, "w", encoding="utf-8") as f:
+                f.write(result if isinstance(result, str) else json.dumps(result))
+        with contextlib.redirect_stdout(out):
             rc = cr.main(list(args))
         return rc, out.getvalue()
 
@@ -298,9 +301,11 @@ class ReviewTest(RepoTest):
 
         sdk = types.SimpleNamespace(Anthropic=client, APIError=APIError, APIStatusError=APIStatusError)
         with mock.patch.dict(sys.modules, {"anthropic": sdk}):
-            rc, self.log = self.run_main("review", "--request", self.request)
+            rc, self.log = self.run_main("review", "--request", self.request, "--result", self.result)
         self.assertEqual(rc, 0, self.log)
-        return json.loads(self.outputs()["result"])
+        self.assertFalse(os.path.exists(self.output), "review must not write step outputs")
+        with open(self.result, encoding="utf-8") as f:
+            return json.load(f)
 
     def test_result_is_passed_on_and_not_logged(self):
         result = self.review({"summary": "요약 내용", "findings": [finding(title="찾은 문제")]})
@@ -371,11 +376,16 @@ class ReviewTest(RepoTest):
         self.assertEqual(result["findings"][0]["title"], "높음")
         self.assertEqual(result["omitted"], 2)
 
-    def test_largest_result_fits_in_one_environment_variable(self):
-        # "post" receives the result in an environment variable, which Linux limits to 128 KiB.
-        huge = finding(title="가" * 9999, body="가" * 99999, path="가" * 9999)
-        self.review({"summary": "가" * 99999, "findings": [huge] * 50})
-        self.assertLess(len(self.outputs()["result"].encode("utf-8")), 128 * 1024)
+    def test_result_file_holds_only_what_post_keeps(self):
+        # The file is kept as an artifact, so it must hold nothing that the checks in "post" would drop.
+        token = "gh" + "p_" + "a1B2" * 9
+        huge = dict(finding(title="가" * 9999, body=token + "가" * 99999, path="가" * 9999), extra="원문 필드")
+        result = self.review({"summary": "가" * 99999, "findings": [huge] * 50, "extra": "원문 필드"})
+        self.assertEqual(cr.load_result(json.dumps(result)), result)
+        with open(self.result, encoding="utf-8") as f:
+            text = f.read()
+        for dropped in ("원문 필드", token, "가" * (cr.MAX_BODY + 1)):
+            self.assertNotIn(dropped, text)
 
     def test_secrets_in_the_answer_are_masked(self):
         # Assembled so that the repository secret scan does not match this file.
@@ -392,7 +402,8 @@ class PostTest(RepoTest):
         self.sha = self.open_pr({"app.py": "one\nTWO\nthree\n"})
 
     def post(self, result, sha=None):
-        return self.run_main("post", "--pr", "7", "--head-sha", sha or self.sha, result=result)
+        return self.run_main("post", "--pr", "7", "--head-sha", sha or self.sha, "--result", self.result,
+                             result=result)
 
     def test_finding_in_the_diff_becomes_an_inline_comment(self):
         rc, out = self.post(ok_result(finding()))
@@ -452,6 +463,13 @@ class PostTest(RepoTest):
                 self.assertNotIn("지적 사항 없음", payload["body"])
                 self.assertNotIn("claude-review:", payload["body"])
                 self.assertNotIn("알 수 없음", payload["body"])
+
+    def test_missing_result_file_is_a_failure(self):
+        # "review" leaves no file when it fails before writing one.
+        rc, out = self.post(None)
+        self.assertEqual(rc, 1, out)
+        [payload] = self.github.posted
+        self.assertIn("리뷰 미완료", payload["body"])
 
     def test_result_is_discarded_when_the_pr_changed_or_closed(self):
         for result in (ok_result(finding()), cr.failure("refusal")):

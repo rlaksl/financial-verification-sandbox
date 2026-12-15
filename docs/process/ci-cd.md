@@ -1,6 +1,6 @@
 # CI/CD와 DevSecOps
 
-기준일: 2026-12-14
+기준일: 2026-12-15
 
 도구 선택은 각 단계 도입 시 결정한다 (U-34). 비밀값 검사 도구는 Betterleaks로 결정했다 (D-O24, [ADR-0001](../adr/0001-secret-scanning-betterleaks.md)). CD는 기술 선택과 배포 구조가 확정된 이후에 설계한다.
 
@@ -69,6 +69,7 @@
 | 실행 코드 | main을 체크아웃해 실행한다. PR은 Git 객체로만 가져와 텍스트로 읽고, 체크아웃하거나 빌드·실행하지 않는다 |
 | 리뷰 Job | `contents: read`, `pull-requests: read`. Environment `claude-review`(main만 허용)를 쓰고, API Key는 모델 호출 단계의 환경 변수로만 전달한다. 패키지 설치 단계에는 전달하지 않는다 |
 | 게시 Job | `contents: read`, `pull-requests: write`. API Key와 Environment를 쓰지 않는다. 리뷰 Job의 결과를 신뢰하지 않고 다시 검증한다 |
+| 결과 전달 | 리뷰 결과는 같은 실행의 Artifact(보관 1일)로 게시 Job에 넘긴다. Job output을 step에서 쓰면 값이 로그에 출력되므로 쓰지 않는다. Artifact는 저장소 읽기 권한으로 내려받을 수 있다(명세 확인. 공개 저장소에서 그 범위는 문서에 없어 미확인). 담기는 것은 리뷰 Job에서 형식·길이 검증과 비밀값 가림을 마친 결과뿐이며, 게시 Job의 검증으로 더 줄어드는 내용은 없다(단위 테스트). 모델 입력과 응답 원문은 담지 않는다. PR이 닫히거나 새 커밋이 생겨 게시하지 않은 결과도 보관 기간 동안 남는다. 결과 파일이 없으면 게시 Job은 리뷰 미완료로 게시한다 |
 | 의존성 | 공식 Anthropic Python SDK. `scripts/claude-review-requirements.txt`에 버전과 SHA-256을 고정하고 `--require-hashes`로 설치한다 |
 | 중복 실행 | PR마다 하나만 실행하고, 새 실행이 이전 실행을 취소한다. 취소한 실행의 비용은 발생할 수 있다 |
 | 필수 검사 | 등록하지 않는다 (D-O09) |
