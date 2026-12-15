@@ -10,8 +10,9 @@
 # - Pushes to main: the pushed commit is both trusted and scanned.
 # - This file itself is not protected by the above: a PR can edit it. That relies on the single-PR
 #   rule for workflow changes and owner review.
-# - No secrets are used. The read-only GITHUB_TOKEN is passed only to the install step
-#   (gh release verify-asset). Checkouts do not persist credentials.
+# - No secrets are used. The read-only GITHUB_TOKEN is passed explicitly only to the install step
+#   (gh release verify-asset); actions such as checkout and setup-java also get it as a default
+#   input. Checkouts do not persist credentials.
 # - poc-tests is different on purpose: it builds and runs the PR's own PoC code and tests, because
 #   that code is what it verifies. It gets no secrets. The read-only GITHUB_TOKEN is an input of
 #   checkout and setup-java by default; checkout does not persist it, and the Gradle steps do not
