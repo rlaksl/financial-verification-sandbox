@@ -49,7 +49,7 @@ M-1의 주체 DN 대조(tls_client_auth, SRC-09)는 이번 범위에서 구현�
 | 명령 | `poc/`에서 `./gradlew clean test` |
 | 환경 | Windows 11 x64, Eclipse Temurin 25.0.5.1+2, Gradle 9.9.4 (Wrapper, 배포본 SHA-256 고정), Spring Boot 4.2.0, Apache Tomcat 11.0.27 (실행 로그 기준) |
 | 결과 | 종료 코드 0. `G1aM1ScenarioTest` 4건, `ClientCertificateControllerTest` 2건 통과, 실패·건너뜀 0 (5절의 리뷰 대응 후 실행) |
-| 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 실패 원인). CI 산출물은 아직 없다 |
+| 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 실패 원인). 판정 근거는 이 로컬 실행 산출물이며, CI의 `poc-tests` 결과는 넣지 않았다 |
 
 ## 5. 실행 중 발견한 문제
 
@@ -64,7 +64,7 @@ PR 리뷰에서 두 가지를 더 고쳤다.
 
 ## 6. 한계와 미검증
 
-- 로컬 Windows에서만 실행했다. PoC 테스트는 아직 CI에서 실행되지 않는다.
+- 판정 근거는 로컬 Windows 실행이다. CI의 `poc-tests` Job(#32)은 이 판정 이후에 추가했으며, 그 실행 결과는 이 표의 근거에 넣지 않았다.
 - 테스트 클라이언트는 서버와 같은 JVM 프로세스에서 실행된다. 연결은 실제 TCP·TLS다.
 - 서버 쪽의 구체적인 거부 사유(PKIX 오류 내용)는 기록하지 않았다. 원인 구분은 2절의 전제 확인에 의존한다.
 - TLS 1.2 협상 시의 동작은 확인하지 않았다. 기대 alert는 TLS 1.3에서 관찰한 JSSE(25.0.5.1)의 동작이며 명세가 정한 값으로 확인한 것이 아니다. 협상 버전이나 JDK가 바뀌면 기대값을 다시 확인한다.
