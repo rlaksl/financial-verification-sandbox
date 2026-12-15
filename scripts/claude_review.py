@@ -12,8 +12,9 @@ Trust boundary:
   result again and places inline comments only on lines that are in the diff.
 - Logs contain token counts, cost and error kinds, not prompts, responses or error messages.
 
-Step outputs (GITHUB_OUTPUT): prepare writes ready and head_sha, review writes result.
-"post" reads the result from the REVIEW_RESULT environment variable.
+Step outputs (GITHUB_OUTPUT): prepare writes ready and head_sha.
+"review" writes the result to the --result file and "post" reads it from there. The workflow moves
+the file between the jobs as an artifact: a job output would be printed in the log of "post".
 
 Exit codes: 0 = done or skipped, 1 = posted "review incomplete", 2 = error.
 "review" exits 0 for a failed API call, because the failure is reported by "post".
@@ -356,7 +357,8 @@ def review(args):
         request = json.load(f)
     result = call_model(request)
     print("result: %s" % result.get("reason", "ok"))
-    write_output("result", json.dumps(result, ensure_ascii=False))
+    with open(args.result, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False)
     return 0
 
 
@@ -368,6 +370,15 @@ def neutralize(text):
     text = re.sub(r"`{3,}|~{3,}", "`", text)
     text = re.sub(r"<(?=[A-Za-z/!?])", "<\u200b", text)
     return text.replace("@", "@\u200b")
+
+
+def read_result(path):
+    """Return the text of the result file, or "" when there is none or the path is empty."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 def load_result(text):
@@ -417,7 +428,7 @@ def post(args):
         print("discarded: the PR was closed or has a newer commit")
         return 0
     target = "repos/%s/pulls/%d/reviews" % (repo, args.pr)
-    result = load_result(os.environ.get("REVIEW_RESULT", ""))
+    result = load_result(read_result(args.result))
     if result["status"] == "failed":
         # No marker: the commit does not count as reviewed.
         gh(target, payload={"commit_id": args.head_sha, "event": "COMMENT", "body": (
@@ -450,10 +461,13 @@ def main(argv):
     p.set_defaults(run=prepare)
     p = commands.add_parser("review")
     p.add_argument("--request", required=True)
+    p.add_argument("--result", required=True, help="file to write the result to")
     p.set_defaults(run=review)
     p = commands.add_parser("post")
     p.add_argument("--pr", type=int, required=True)
     p.add_argument("--head-sha", required=True)
+    p.add_argument("--result", required=True,
+                   help="result file of \"review\"; empty or missing means the review is incomplete")
     p.set_defaults(run=post)
     args = parser.parse_args(argv)
     try:
