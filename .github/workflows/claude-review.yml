@@ -1,5 +1,12 @@
 # Claude review of pull requests (#10, D-O35). Not a required status check.
 #
+# When it runs (H-41): only when the repository owner adds the label "ai-review" to a pull request,
+# or manually. Opening a PR, marking it ready and pushing to it start no review. To review a new
+# commit, remove the label and add it again; a commit that was already reviewed is skipped, so a
+# second review of the same commit is a manual run. A label run reviews only the commit the label
+# was added to: if a newer commit was pushed before the run started, the run is skipped. A model
+# call that has already started is not stopped; "post" then discards its result.
+#
 # Trust boundary (docs/process/ci-cd.md section 4):
 # - pull_request_target runs this file and the scripts from main, so a PR cannot change them.
 #   This is the only workflow that may use this event.
@@ -18,7 +25,7 @@ name: claude-review
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, synchronize, ready_for_review]
+    types: [labeled]
   # Manual review, also of drafts and of commits that were already reviewed. Run it from main.
   workflow_dispatch:
     inputs:
@@ -29,17 +36,33 @@ on:
 
 permissions: {}
 
+# Every label event starts a run, also when the job below is skipped. Only runs that may review
+# share the PR's group; any other run gets a group of its own, so it cannot cancel a review.
+# Keep this condition the same as the job condition below.
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number || inputs.pr }}
+  group: >-
+    ${{
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'ai-review' &&
+      github.event.sender.login == github.repository_owner &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner))
+      && format('claude-review-{0}', github.event.pull_request.number || inputs.pr)
+      || format('claude-review-unused-{0}', github.run_id)
+    }}
   cancel-in-progress: true
 
 jobs:
   claude-review:
     name: claude-review
-    # The script checks these conditions again. Here they keep the job away from the environment.
+    # The script checks the PR conditions again. Here they keep the job away from the environment.
+    # The label and who added it are checked only here. Keep this the same as the concurrency group.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (!github.event.pull_request.draft &&
+      (github.event.label.name == 'ai-review' &&
+      github.event.sender.login == github.repository_owner &&
+      !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == github.repository_owner)
     runs-on: ubuntu-24.04
@@ -67,9 +90,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
           MANUAL: ${{ github.event_name == 'workflow_dispatch' && '--manual' || '' }}
+          # The commit the label was added to. Empty for a manual run; a label run without it is skipped.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -u
-          python3 -B -I scripts/claude_review.py prepare --pr "$PR_NUMBER" --request "$RUNNER_TEMP/request.json" ${MANUAL:+"$MANUAL"}
+          python3 -B -I scripts/claude_review.py prepare --pr "$PR_NUMBER" --request "$RUNNER_TEMP/request.json" ${MANUAL:+"$MANUAL"} ${HEAD_SHA:+--head-sha "$HEAD_SHA"}
 
       - name: Install the Anthropic SDK (pinned hashes)
         if: steps.prepare.outputs.ready == 'true'

@@ -61,18 +61,18 @@
 
 ## 4. Claude 리뷰 Workflow (D-O35)
 
-`ci.yml`과 분리한 전용 Workflow로 구성한다. 리뷰 동작은 [ai-review.md](ai-review.md) 6절에 있다. Workflow 파일은 `.github/workflows/claude-review.yml`이다. 아래는 이 Workflow가 지켜야 할 조건이다. GitHub에서의 실제 동작은 정상 경로만 확인했다(#31, #35, ai-review.md 6절). 실패 경로, 재실행, main 외 실행의 Environment 거부, `pull_request_target`의 파일 단위 허용은 미검증이다.
+`ci.yml`과 분리한 전용 Workflow로 구성한다. 리뷰 동작은 [ai-review.md](ai-review.md) 6절에 있다. Workflow 파일은 `.github/workflows/claude-review.yml`이다. 아래는 이 Workflow가 지켜야 할 조건이다. GitHub에서의 실제 동작은 라벨 기반 실행으로 바꾸기 전의 자동 실행에서 정상 경로만 확인했다(#31, #35, ai-review.md 6절). 라벨 기반 실행 조건과 concurrency 그룹 분리(H-41)는 GitHub에서 확인하지 않았다. 실패 경로, 재실행, main 외 실행의 Environment 거부, `pull_request_target`의 파일 단위 허용은 미검증이다.
 
 | 항목 | 조건 |
 | --- | --- |
-| 트리거 | 자동 실행은 `pull_request_target`(`opened`, `synchronize`, `ready_for_review`), 수동 재리뷰는 `workflow_dispatch`를 쓴다. 수동 시험 단계는 두지 않는다 (H-36). 댓글 이벤트는 받지 않는다 |
+| 트리거 | `pull_request_target`의 `labeled`와 수동 실행 `workflow_dispatch`만 쓴다. 리뷰 Job은 저장소 소유자가 `ai-review` 라벨을 붙였을 때만 실행하고, 라벨 이름과 붙인 사람은 Workflow 조건에서만 확인한다. 라벨 이벤트의 head SHA를 스크립트에 넘기고, 스크립트는 그 SHA가 없거나 PR의 현재 head와 다르면 모델을 호출하지 않고 건너뛴다. PR 생성, Ready for review, 추가 Push로는 실행하지 않는다 (H-41). 수동 시험 단계는 두지 않는다 (H-36). 댓글 이벤트는 받지 않는다 |
 | 이벤트 허용 범위 | GitHub는 공개 저장소의 `pull_request_target`을 기본 차단한다고 안내한다(명세 확인). 이 Workflow 파일에만 허용하고 저장소 전체의 제한은 풀지 않는다. 이벤트 정책은 저장소 소유자가 설정한다. 파일 단위로 허용할 수 없으면 전체에 허용하지 않고 결정을 요청한다 |
 | 실행 코드 | main을 체크아웃해 실행한다. PR은 Git 객체로만 가져와 텍스트로 읽고, 체크아웃하거나 빌드·실행하지 않는다 |
 | 리뷰 Job | `contents: read`, `pull-requests: read`. Environment `claude-review`(main만 허용)를 쓰고, API Key는 모델 호출 단계의 환경 변수로만 전달한다. 패키지 설치 단계에는 전달하지 않는다 |
 | 게시 Job | `contents: read`, `pull-requests: write`. API Key와 Environment를 쓰지 않는다. 리뷰 Job의 결과를 신뢰하지 않고 다시 검증한다 |
 | 결과 전달 | 리뷰 결과는 같은 실행의 Artifact(보관 1일)로 게시 Job에 넘긴다. Job output을 step에서 쓰면 값이 로그에 출력되므로 결과 자체는 output으로 넘기지 않는다. Artifact 이름에는 실행 시도 번호를 넣고, 리뷰 Job은 업로드에 성공했을 때만 Artifact ID를 output으로 넘긴다. 게시 Job은 그 ID로만 내려받으며, ID가 없으면 내려받지 않는다(ID 없이 실행하면 Action이 실행의 모든 Artifact를 받는다, 소스 확인). 다운로드가 실패하면 다이제스트 불일치처럼 파일이 남았더라도 읽지 않는다. ID가 없거나 다운로드가 실패하면 리뷰 미완료로 게시하므로, 새 리뷰가 실패했을 때 이전 시도의 결과가 게시되지 않는다. 게시 Job만 다시 실행하면 다시 실행하지 않은 리뷰 Job의 output이 유지된다(명세 확인). 이때 이전 시도의 Artifact를 ID로 받을 수 있는지는 미확인이며, 받지 못하면 미완료로 게시한다. Artifact는 저장소 읽기 권한으로 내려받을 수 있다(명세 확인. 공개 저장소에서 그 범위는 문서에 없어 미확인). 담기는 것은 리뷰 Job에서 형식·길이 검증과 비밀값 가림을 마친 결과뿐이며, 게시 Job의 검증으로 더 줄어드는 내용은 없다(단위 테스트). 모델 입력과 응답 원문은 담지 않는다. PR이 닫히거나 새 커밋이 생겨 게시하지 않은 결과도 보관 기간 동안 남는다. 결과 파일이 없으면 게시 Job은 리뷰 미완료로 게시한다 |
 | 의존성 | 공식 Anthropic Python SDK. `scripts/claude-review-requirements.txt`에 버전과 SHA-256을 고정하고 `--require-hashes`로 설치한다 |
-| 중복 실행 | PR마다 하나만 실행하고, 새 실행이 이전 실행을 취소한다. 취소한 실행의 비용은 발생할 수 있다 |
+| 중복 실행 | 리뷰할 수 있는 실행(리뷰 Job의 실행 조건을 만족하는 라벨 이벤트, 수동 실행)만 PR마다 같은 concurrency 그룹을 쓰고, 새 실행이 이전 실행을 취소한다. 다른 라벨 이벤트로 생긴 실행은 실행마다 다른 그룹을 써서 리뷰를 취소하지 않는다. 그룹의 조건과 리뷰 Job의 실행 조건은 같게 유지한다 (H-41). 취소한 실행의 비용은 발생할 수 있다 |
 | 필수 검사 | 등록하지 않는다 (D-O09) |
 
 남는 위험: 프롬프트 주입으로 거짓 지적이나 지적 누락이 생길 수 있다. 모델에 도구가 없고 게시 내용을 다시 검증하므로 영향은 리뷰 내용에 한정되도록 설계했으며, 실제 주입 시험은 하지 않았다. `pull-requests: write`는 PR 수정과 닫기도 허용하므로 게시 Job은 main의 코드만 실행한다.
