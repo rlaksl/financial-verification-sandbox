@@ -27,7 +27,8 @@
 | spring-projects/spring-security | 7.1.1 | a825937b8175ee85872c49d9c7fc25eea8cff991 | 일부 파일만 개별 비교 (SRC-19) |
 | spring-projects/spring-data-redis | 4.2.0 | 5c390dbd32aa1fce6a064f87b8cc554b3beff83f | 캐시 writer, RedisCache |
 | apache/tomcat | 11.0.27 | 52f3b364e5882a5dbcfc42cb8313a7c2ae532c64 | 클라이언트 인증서 설정 (2.9절) |
-| spring-projects/spring-boot | v4.2.0 | 3a36e91f4d92d2e5986092baf8fa1e4848098f01 | Tomcat SSL 설정, 커넥터 커스터마이저 적용 순서 (2.9절) |
+| spring-projects/spring-boot | v4.2.0 | 3a36e91f4d92d2e5986092baf8fa1e4848098f01 | Tomcat SSL 설정, 커넥터 커스터마이저 적용 순서 (2.9절), 필터 등록의 디스패치 유형 (2.10절) |
+| spring-projects/spring-framework | v7.1.0 | f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4 | `OncePerRequestFilter`의 디스패치 처리 (2.10절) |
 | openjdk/jdk25u | jdk-25.0.5.1+2 | d748fac9683a445a8d76c40f132a83604df82efb | SunJSSE early_data, 클라이언트 인증서 거부 alert, TLS 1.3 세션 재개 (2.9절) |
 | Eclipse Temurin 25.0.5.1+2 `lib/src.zip` | — | 파일 SHA-256 5be0e7b5d74253e752dd71fb2fe870880a7428c3461d25a28f2a676f12deca71 | 신뢰 관리자 교체 시 SunJSSE의 클라이언트 인증서 처리 (2.10절). PoC를 실행한 JDK의 소스 |
 
@@ -357,12 +358,19 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | --- | --- | --- | --- |
 | SRC-53 | tomcat `java/org/apache/tomcat/util/net/SSLUtilBase.java` (456 ~ 469행), `SSLHostConfig.java` (1214 ~ 1216행) | `trustManagerClassName`이 지정되면 클래스를 불러 인자 없는 공개 생성자로 인스턴스를 만들고 그 하나만 신뢰 관리자로 돌려준다. 신뢰 저장소 분기보다 먼저 실행된다. 이 속성은 JSSE 구현용 설정이다 | T-36 |
 | SRC-54 | `sun/security/ssl/CertificateMessage.java` (1125 ~ 1152행, 1214 ~ 1241행), `CertificateVerify.java` (948 ~ 1027행), `Finished.java` (1040 ~ 1052행) | TLS 1.3 서버는 빈 Certificate에 `required`면 `certificate_required`로 끝낸다. 인증서가 있으면 신뢰 관리자를 호출한 뒤, 신뢰 관리자와 별개로 첫 인증서의 공개키를 CertificateVerify 검증 키로 둔다. CertificateVerify는 서버가 지원하는 서명 방식만 받고 그 공개키로 서명을 검증하며, 실패하면 `handshake_failure`로 끝낸다. 재개가 아닌 핸드셰이크에서 기대한 Certificate나 CertificateVerify 없이 Finished가 오면 `unexpected_message`로 끝낸다 | T-36 |
-| SRC-55 | `sun/security/ssl/SSLContextImpl.java` (117 ~ 132행, 1378 ~ 1546행) | `X509ExtendedTrustManager`가 아닌 `X509TrustManager`는 `AbstractTrustManagerWrapper`로 감싼다. 래퍼는 원래 신뢰 관리자를 호출한 뒤 체인의 알고리즘 제약을 확인하고(신뢰 관리자가 수락 CA로 돌려준 인증서는 제외), 식별 알고리즘이 지정돼 있으면 상대 식별도 확인한다. `X509ExtendedTrustManager`는 감싸지 않으므로 이 확인은 구현에 달려 있다 | T-36 |
+| SRC-55 | `sun/security/ssl/SSLContextImpl.java` (117 ~ 132행, 1378 ~ 1546행) | `X509ExtendedTrustManager`가 아닌 `X509TrustManager`는 `AbstractTrustManagerWrapper`로 감싼다. 래퍼는 원래 신뢰 관리자를 호출한 뒤 체인의 알고리즘 제약을 확인하고(신뢰 관리자가 수락 CA로 돌려준 인증서는 제외), 식별 알고리즘이 지정돼 있으면 상대 식별도 확인한다. TLS 1.2 이상에서는 이 제약에 세션의 로컬 지원 서명 방식 목록이 들어가, 목록에 없는 알고리즘으로 서명한 인증서를 거부한다. `X509ExtendedTrustManager`는 감싸지 않으므로 이 확인은 구현에 달려 있다 | T-36 |
 | SRC-56 | `sun/security/ssl/X509TrustManagerImpl.java` (147 ~ 170행, 254 ~ 290행), `sun/security/validator/Validator.java` (251 ~ 272행), `EndEntityChecker.java` (237 ~ 260행) | 기본 신뢰 관리자는 클라이언트 인증서를 TLS 클라이언트용 검증기로 PKIX 검증하고, 검증된 체인이 종단 인증서와 신뢰 앵커로 이뤄졌으면(길이 2 이상) 종단 인증서의 KeyUsage `digitalSignature`, EKU `clientAuth`, Netscape 인증서 유형을 확인한다 | T-36 |
 
 판단:
 - M-2는 SRC-53의 클래스 이름 지정으로 클라이언트 인증서용 기본 신뢰 관리자를 M-2 전용 구현으로 바꾼다. 이 교체로 CA 체인·유효기간·폐기·KeyUsage·EKU 확인은 TLS 단계에서 사라지고(SRC-56), 인증서 없음 거부와 CertificateVerify 검증은 남는다(SRC-54). 일반 `X509TrustManager`로 구현하면 알고리즘 제약 확인도 남는다(SRC-55).
-- 실행으로 확인한 것과 소스로만 확인한 것은 [G1-a 결과](../poc/g1-a.md) 3.2절에 구분해 적었다.
+- 실행으로 확인한 것과 소스로만 확인한 것은 [G1-a 결과](../poc/g1-a.md) 3.2절에 구분해 적었다. SRC-55 중 로컬 지원 서명 방식 목록과의 대조는 실행으로 확인했다(SHA224withECDSA 인증서 거부).
+
+| ID | 위치 | 확인된 동작 | 관련 |
+| --- | --- | --- | --- |
+| SRC-57 | spring-boot `core/spring-boot/src/main/java/org/springframework/boot/web/servlet/AbstractFilterRegistrationBean.java` (159 ~ 172행, 232 ~ 249행), `ServletContextInitializerBeans.java` (153행, 171 ~ 183행) | 필터 빈은 등록 빈으로 감싸 서블릿 컨테이너에 등록하고 `@Order`를 순서로 쓴다. 디스패치 유형을 지정하지 않은 필터가 `OncePerRequestFilter`이면 모든 `DispatcherType`, 그 밖의 필터는 REQUEST로 매핑한다 | T-36 |
+| SRC-58 | spring-framework `spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java` (88 ~ 133행, 205 ~ 218행, 245 ~ 249행) | ASYNC 디스패치와 ERROR 디스패치(오류 요청 URI 속성이 있는 요청)는 `shouldNotFilterAsyncDispatch()`·`shouldNotFilterErrorDispatch()`가 true면(기본값) 필터 본문을 건너뛴다. 필터 본문 실행 중 표시 속성을 두고 끝나면 지운다. 표시 속성이 남은 채 ERROR 디스패치가 오면(중첩) `doFilterNestedErrorDispatch`가 본문 없이 다음 필터로 넘긴다 | T-36 |
+
+판단: M-2의 등록 키 대조 필터는 SRC-57에 따라 ERROR·ASYNC 디스패치에도 매핑되고, 두 메서드를 false로 바꿔 건너뛰지 않는다. Tomcat의 실제 ERROR 디스패치에서 필터가 실행됨은 실행으로 확인했다. ASYNC와 중첩 ERROR 디스패치는 실행하지 않았다.
 
 ---
 

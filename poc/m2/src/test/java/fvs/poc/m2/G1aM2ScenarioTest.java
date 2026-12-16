@@ -68,6 +68,7 @@ class G1aM2ScenarioTest {
   static Path expiredClient;
   static Path unregisteredClient;
   static Path caIssuedClient;
+  static Path sha224Client;
 
   @LocalServerPort
   int port;
@@ -88,7 +89,9 @@ class G1aM2ScenarioTest {
     String[] leaf = {"ku:c=digitalSignature", "eku=clientAuth"};
     validClient = pki.selfSigned("client-valid", CLIENT_DN, leaf);
     // 3일 전부터 1일간 유효: 그저께 만료
-    expiredClient = pki.selfSigned("client-expired", CLIENT_DN, "-3d", 1, leaf);
+    expiredClient = pki.selfSigned("client-expired", CLIENT_DN, "-3d", 1, "SHA256withECDSA", leaf);
+    // 서명 알고리즘만 SC-G1A-01과 다르다: SHA224withECDSA는 SunJSSE가 TLS 1.3 서명 방식으로 지원하지 않는다
+    sha224Client = pki.selfSigned("client-sha224", CLIENT_DN, null, 2, "SHA224withECDSA", leaf);
     unregisteredClient = pki.selfSigned("client-unregistered", CLIENT_DN, leaf);
     Path clientCa = pki.selfSigned("client-ca", "CN=FVS PoC Client CA", "bc:c=ca:true", "ku:c=keyCertSign,cRLSign");
     caIssuedClient = pki.issue(clientCa, "client-ca-issued", CLIENT_DN, null, 1, leaf);
@@ -108,6 +111,7 @@ class G1aM2ScenarioTest {
     // 일부 테스트만 등록하는 고객사의 키가 다른 테스트에 남지 않게 지운다 (실행 순서와 무관하게).
     customers.removeKey("customer-expired");
     customers.removeKey("customer-ca-issued");
+    customers.removeKey("customer-sha224");
   }
 
   @Test
@@ -240,6 +244,43 @@ class G1aM2ScenarioTest {
 
     assertThat(result.clientCertificateSent()).isTrue();
     assertRejectedByTls(result, "handshake_failure");
+  }
+
+  // 기본 검증기 교체 후에도 JSSE가 신뢰 관리자 래퍼로 인증서 체인의 알고리즘 제약을 확인한다 (SRC-55).
+  // 인증서는 등록된 P-256 키의 자체 서명 인증서이고, 서명 알고리즘(SHA224withECDSA)만 SC-G1A-01(SHA256withECDSA)과 다르다.
+  // 서버가 TLS 1.3에서 지원하는 서명 방식 목록에 없는 알고리즘이라 거부된다. JDK 비활성 알고리즘 설정의 다른 조건은
+  // 이 테스트가 확인하지 않는다.
+  @Test
+  void certificateSignedWithAlgorithmOutsideSupportedSignatureSchemes_isRejectedByTls() throws Exception {
+    X509Certificate certificate = pki.certificate(sha224Client);
+    assertSelfSigned(certificate);
+    assertThat(certificate.getSigAlgName()).isEqualTo("SHA224withECDSA");
+    assertThat(pki.certificate(validClient).getSigAlgName()).isEqualTo("SHA256withECDSA");
+    // 레지스트리는 EC P-256 키만 등록한다 (D-X75)
+    customers.register("customer-sha224", certificate.getPublicKey());
+
+    TlsTestClient.Result result = connect("M-2 sha224-signed", sha224Client);
+
+    assertThat(result.clientCertificateSent()).isTrue();
+    assertRejectedByTls(result, "certificate_unknown");
+  }
+
+  // 실제 ERROR 디스패치: Tomcat은 /WEB-INF 아래 요청을 필터 체인 전에 404로 끝내고 오류 페이지(/error)로 ERROR
+  // 디스패치한다. 요청 카운터는 REQUEST 디스패치만 받으므로 0이면 거부가 ERROR 디스패치에서 일어났다는 뜻이다.
+  @Test
+  void tomcatErrorDispatch_requiresRegisteredKey() {
+    String path = "/WEB-INF/web.xml";
+    TlsTestClient.Result unregistered = evidence("M-2 error-dispatch unregistered",
+      TlsTestClient.get(pki.sslContext(unregisteredClient, clientTrust), HOST, port, path));
+    TlsTestClient.Result registered = evidence("M-2 error-dispatch registered",
+      TlsTestClient.get(pki.sslContext(validClient, clientTrust), HOST, port, path));
+
+    assertThat(unregistered.status()).isEqualTo(403);
+    assertThat(unregistered.body()).isEqualTo("unregistered");
+    // 대조군: 등록 키면 같은 ERROR 디스패치가 필터를 통과해 Spring의 오류 응답(404)이 나온다
+    assertThat(registered.status()).isEqualTo(404);
+    assertThat(registered.body()).contains("\"path\":\"" + path + "\"");
+    assertThat(requestCounter.count.get()).as("REQUEST dispatch must not reach the filter chain").isZero();
   }
 
   // 인증 필터 우회 경로: 컨트롤러가 없는 경로와 오류 경로도 등록 키 대조를 거친다.

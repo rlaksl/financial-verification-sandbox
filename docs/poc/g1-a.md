@@ -74,9 +74,13 @@
 | 같은 주체 DN, 미등록 공개키 | TLS는 수락, 애플리케이션이 403(`unregistered`) | `sameSubjectDnWithUnregisteredKey_isRejectedByApplication` |
 | CA가 발급한 인증서(공개키는 등록) | TLS는 CA 체인을 검증하지 않고 수락, 애플리케이션이 403(`not-self-issued`) | `caIssuedCertificateWithRegisteredKey_isRejectedAsNotSelfIssued` |
 | 등록된 인증서와 맞지 않는 개인키 | 서버가 `handshake_failure` alert로 끊었고 애플리케이션에 도달하지 않음. JSSE 로그의 서버 쪽 원인은 `Invalid CertificateVerify signature` | `privateKeyNotMatchingRegisteredCertificate_isRejectedByTls` |
-| 컨트롤러가 없는 경로, `/error` | 미등록 공개키로 요청하면 두 경로 모두 403(`unregistered`) | `unmappedAndErrorPaths_requireRegisteredKey` |
+| 컨트롤러가 없는 경로, `/error` | 미등록 공개키로 요청하면 두 경로 모두 403(`unregistered`). `/error` 요청은 REQUEST 디스패치다 | `unmappedAndErrorPaths_requireRegisteredKey` |
+| 실제 ERROR 디스패치 | `/WEB-INF/web.xml`은 Tomcat이 필터 체인 전에 404로 끝내고 `/error`로 ERROR 디스패치한다. 미등록 공개키는 403(`unregistered`), 등록 공개키는 같은 디스패치가 필터를 통과해 404(Spring 오류 응답). REQUEST 디스패치만 세는 요청 카운터는 0이었다 | `tomcatErrorDispatch_requiresRegisteredKey` |
+| 인증서 서명 알고리즘 제약 | 등록된 P-256 키의 자체 서명 인증서를 SHA224withECDSA로 서명하면 서버가 `certificate_unknown`으로 끊었고 애플리케이션에 도달하지 않음. 대조군 SC-G1A-01(SHA256withECDSA)은 200. 서버 쪽 원인(로컬 JSSE 핸드셰이크 로그)은 `Certificates do not conform to algorithm constraints` | `certificateSignedWithAlgorithmOutsideSupportedSignatureSchemes_isRejectedByTls` |
 | 클라이언트의 서버 인증서 검증 | 서버 인증서를 서명하지 않은 CA만 신뢰하는 클라이언트는 PKIX 실패로 핸드셰이크를 끝내지 못했고 애플리케이션에 도달하지 않음 | `clientStillRejectsServerCertificateItDoesNotTrust` |
 
+- 서명 알고리즘별 관찰(저장소 밖 관찰 실험, 등록된 P-256 키): SHA256·SHA384·SHA512withECDSA는 200, SHA224withECDSA와 SHA3-256withECDSA는 TLS 단계 거부, SHA1withECDSA는 200(수락). 실행으로 확인한 범위는 SunJSSE의 신뢰 관리자 래퍼가 인증서 서명 알고리즘을 서버가 TLS 1.3에서 지원하는 서명 방식 목록과 대조하는 부분이다(SRC-55). 신뢰 관리자를 `X509ExtendedTrustManager`로 바꾸면(래퍼 없음) 같은 인증서가 수락됐다(4절 결함 주입).
+- SHA1withECDSA 인증서 수락은 관찰 사실이다. JDK 기본 설정에서 ecdsa_sha1은 핸드셰이크 서명에만 비활성이고 인증서 서명 방식으로는 허용된다(`java.security`의 `jdk.tls.disabledAlgorithms`). 인증서 서명 알고리즘을 제한하는 정책은 두지 않았다.
 - 개인키 불일치는 기존 테스트 클라이언트(`TlsTestClient`)에 인증서 체인과 다른 개인키를 돌려주는 키 관리자를 테스트 안에서 넘겨 실행했다. 별도 하네스는 쓰지 않았다. CertificateVerify를 보내지 않고 Finished를 보내는 경우는 JSSE 클라이언트로 만들 수 없어 실행하지 않았다(소스 확인, SRC-54).
 - 단위 테스트: 신뢰 관리자(`SelfSignedClientTrustManagerTest` 6건), 커스터마이저(`SelfSignedClientConfigurationTest` 2건), 필터와 레지스트리(`RegisteredKeyFilterTest` 14건: 인증서 없음·빈 체인, 발급자와 주체 다름, 유효기간 전후와 경계, 미등록·제거된 키, 비활성, 오류 디스패치, P-256 외 키 등록 거부, 다른 고객사 키 등록 거부).
 - 결함 주입: 4절.
@@ -105,7 +109,7 @@
 | 리스너 | Spring Boot 내장 Tomcat이 TLS를 직접 종료한다 (D-X74). 신뢰 저장소는 두지 않는다 |
 | 클라이언트 인증서 요구 | TomcatConnectorCustomizer(E2)가 모든 SSLHostConfig에 `certificateVerification=required`와 `trustManagerClassName`(M-2 전용 신뢰 관리자)을 지정한다. Tomcat은 신뢰 관리자 클래스 이름이 있으면 신뢰 저장소 대신 그 클래스의 인스턴스 하나를 쓴다 (SRC-53) |
 | 신뢰 관리자 (M-2 전용) | 비어 있지 않은 클라이언트 체인을 CA 검증 없이 받아들이고, 서버 인증서 검증에 쓰이면 항상 거부하며, CertificateRequest에 CA 목록을 넣지 않는다. 범용 Trust-All이 아니다. `X509ExtendedTrustManager`가 아닌 `X509TrustManager`로 구현해 JSSE가 래퍼로 감싸 알고리즘 제약을 확인하게 했다 (SRC-55) |
-| 인증 필터 | 요청마다 인증서 있음 → 발급자 = 주체(self-issued) → 주입한 시계 기준 유효기간(경계 포함, SPEC-67) → 등록 공개키와 바이트 일치 → 고객사 활성 순으로 확인하고, 하나라도 맞지 않으면 403과 사유를 응답한다. 모든 경로와 모든 디스패치(ERROR·ASYNC 포함)에 적용하고 다른 애플리케이션 필터보다 먼저 실행한다. 403은 관찰용 응답이다 |
+| 인증 필터 | 요청마다 인증서 있음 → 발급자 = 주체(self-issued) → 주입한 시계 기준 유효기간(경계 포함, SPEC-67) → 등록 공개키와 바이트 일치 → 고객사 활성 순으로 확인하고, 하나라도 맞지 않으면 403과 사유를 응답한다. 모든 경로에 적용하고 다른 애플리케이션 필터보다 먼저 실행한다. `OncePerRequestFilter`인 `@Component` 필터라 Spring Boot가 모든 디스패치 유형으로 등록하고(SRC-57), 필터는 ERROR·ASYNC 디스패치를 건너뛰지 않는다(SRC-58). 실제 ERROR 디스패치는 실행으로 확인했고 ASYNC 디스패치는 해당 경로가 없어 실행하지 않았다. 403은 관찰용 응답이다 |
 | 고객사 상태 (PoC 실험 구성) | 메모리에 고객사별 등록 공개키(X.509 SubjectPublicKeyInfo 인코딩)와 활성 여부를 둔다. 비교 기준은 SRC-10과 같은 공개키 바이트 비교다. EC P-256 키만 등록한다(D-X75). 공개키 등록 방식(U-30)과 애플리케이션 수준 상태 확인의 범위(T-27)는 미정이다 |
 | 인증서 | 테스트 실행 중 keytool로 만든 자체 서명 인증서. EC P-256, SHA256withECDSA (D-X75), `ku=digitalSignature`, `eku=clientAuth`. M-2는 이 두 확장을 확인하지 않는다 |
 | 확장 방식 | E1 (SSL 번들: 서버 키 저장소), E2 (TomcatConnectorCustomizer, JDK 공개 인터페이스 `X509TrustManager` 구현). 클라이언트 인증서용 기본 신뢰 관리자를 교체했다 |
@@ -117,7 +121,7 @@
 | 인증서 없음 거부 | TLS 단계 | 유지 (TLS 단계, `required`) | 실행 (SC-G1A-02) |
 | 개인키 소유 증명 (CertificateVerify 서명) | TLS 단계 | 유지. 서버는 받은 인증서의 공개키로 CertificateVerify를 검증하고, 기대한 CertificateVerify 없이 Finished가 오면 거부한다. 신뢰 관리자와 무관하다 | 소스 확인 (SRC-54). 서명 불일치는 실행, CertificateVerify 생략은 미실행 |
 | CertificateVerify 서명 방식 제한 | TLS 단계 | 유지 (서버가 지원하는 서명 방식만 수락) | 소스 확인 (SRC-54) |
-| 인증서 체인의 알고리즘 제약 | TLS 단계 (PKIX 검증) | 유지 (JSSE의 신뢰 관리자 래퍼) | 소스 확인 (SRC-55). 실행 미검증 |
+| 인증서 체인의 알고리즘 제약 | TLS 단계 (PKIX 검증) | 유지 (JSSE의 신뢰 관리자 래퍼) | 서버 지원 서명 방식 목록과의 대조는 실행 (SHA224withECDSA 거부, 결함 주입). 키 길이 등 JDK 비활성 알고리즘 설정의 나머지 조건은 소스 확인만 (SRC-55). 레지스트리가 P-256 키만 받아 키 길이 조건은 실행할 수 없다 |
 | CA 체인과 신뢰 앵커 | TLS 단계 | 사라짐. 등록 공개키 대조가 대신한다 | 실행 (CA 발급 인증서, 미등록 키) |
 | 유효기간 | TLS 단계 | TLS 단계에서는 사라짐. 애플리케이션 필터가 시계로 확인 | 실행 (SC-G1A-04), 단위 테스트 (경계) |
 | 폐기 | TLS 단계 (M-1은 CRL 지정) | 사라짐. 등록 공개키 제거가 대신한다 | 실행 (SC-G1A-05·07) |
@@ -150,10 +154,10 @@ M-2 구성 후보로 Tomcat의 `certificateVerification=optionalNoCA`를 실제 
 | 커밋 | 실행 증거별 기준 커밋. a792ae1: `./gradlew clean test` 16건(`CrlConfigurationTest` 없음), JSSE 핸드셰이크 로그, 결함 주입. 9682986: `./gradlew clean test` 20건. 5ae4e6f: `./gradlew clean test` 20건. M-2(2.2절)와 아래 결과 행은 M-2를 추가한 커밋의 코드로 실행했다 |
 | 명령 | `poc/`에서 `./gradlew clean test` |
 | 환경 | Windows 11 x64, Eclipse Temurin 25.0.5.1+2, Gradle 9.9.4 (Wrapper, 배포본 SHA-256 고정), Spring Boot 4.2.0, Apache Tomcat 11.0.27 (실행 로그 기준) |
-| 결과 | 종료 코드 0. M-1: `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건. M-2: `G1aM2ScenarioTest` 11건, `RegisteredKeyFilterTest` 14건, `SelfSignedClientConfigurationTest` 2건, `SelfSignedClientTrustManagerTest` 6건. 모두 53건 통과, 실패·건너뜀 0. M-1 코드는 바뀌지 않았고 같은 실행에서 회귀로 다시 통과했다(공유 `TestPki`에 자체 서명 인증서의 유효기간 인자만 추가) |
+| 결과 | 종료 코드 0. M-1: `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건. M-2: `G1aM2ScenarioTest` 11건, `RegisteredKeyFilterTest` 14건, `SelfSignedClientConfigurationTest` 2건, `SelfSignedClientTrustManagerTest` 6건. 모두 53건 통과, 실패·건너뜀 0 (커밋 7cc9725). 리뷰 대응 후 `G1aM2ScenarioTest`가 13건이 되어 모두 55건 통과, 실패·건너뜀 0. M-1 코드는 바뀌지 않았고 같은 실행에서 회귀로 다시 통과했다. 공유 코드는 `TestPki`의 자체 서명 인증서에 유효기간·서명 알고리즘 인자를, `TlsTestClient`에 연결을 닫는 마지막 요청의 Content-Length 없는 응답 읽기를 추가했다 |
 | 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 거부 사유, 실패 원인). 판정 근거는 이 로컬 실행 산출물이며, CI의 `poc-tests` 결과는 넣지 않았다 |
 | JSSE 핸드셰이크 로그 | 같은 명령에 환경 변수 `JAVA_TOOL_OPTIONS=-Djavax.net.debug=ssl:handshake`를 주고 M-1은 SC-G1A-05·07, M-2는 SC-G1A-07과 개인키 불일치만 실행했다. 테스트 세션의 핸드셰이크 값이 들어 있어 저장소에 넣지 않았다 |
-| 결함 주입 (M-2) | 한 번에 하나씩 바꾸고 `./gradlew :m2:test`를 실행한 뒤 되돌렸다(되돌린 파일의 SHA-256이 원본과 같음을 확인). 8건 모두 테스트가 실패했다. 키 대조 제거: 미등록 키·CA 발급·경로 시나리오와 단위 테스트 등 5건(SC-G1A-04·CA 발급은 다른 고객사 키 등록 거부로 실패). 키 제거 무효화: SC-G1A-05·07과 단위 테스트 3건. 유효기간 확인 제거: SC-G1A-04와 단위 테스트 3건. 발급자 = 주체 확인 제거: 2건. 비활성 확인 제거: SC-G1A-06 등 2건. 오류 디스패치 건너뛰기: 단위 테스트 1건. 신뢰 관리자 지정 제거: SC-G1A-01 등 10건(서버가 JDK 기본 신뢰 저장소로 검증). `required` 대신 `optional`: SC-G1A-02 등 2건 |
+| 결함 주입 (M-2) | 한 번에 하나씩 바꾸고 `./gradlew :m2:test`를 실행한 뒤 되돌렸다(되돌린 파일의 SHA-256이 원본과 같음을 확인). 8건 모두 테스트가 실패했다. 키 대조 제거: 미등록 키·CA 발급·경로 시나리오와 단위 테스트 등 5건(SC-G1A-04·CA 발급은 다른 고객사 키 등록 거부로 실패). 키 제거 무효화: SC-G1A-05·07과 단위 테스트 3건. 유효기간 확인 제거: SC-G1A-04와 단위 테스트 3건. 발급자 = 주체 확인 제거: 2건. 비활성 확인 제거: SC-G1A-06 등 2건. 오류 디스패치 건너뛰기: 단위 테스트 1건. 신뢰 관리자 지정 제거: SC-G1A-01 등 10건(서버가 JDK 기본 신뢰 저장소로 검증). `required` 대신 `optional`: SC-G1A-02 등 2건. 리뷰 대응 후 2건을 더했다. 신뢰 관리자를 `X509ExtendedTrustManager`로 변경: 알고리즘 제약 테스트와 클래스 계층 단위 테스트 2건 실패. 오류 디스패치 건너뛰기(`shouldNotFilterErrorDispatch` true): 실제 ERROR 디스패치 테스트와 단위 테스트 2건 실패 |
 | 이전 실행 증거 | 2절의 JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행한 증거이며 9682986, 5ae4e6f에서 다시 실행하지 않았다. `CrlConfigurationTest`는 9682986에서 추가한 테스트로, 이 증거에 포함되지 않는다 |
 
 ## 5. 실행 중 발견한 문제
@@ -185,8 +189,8 @@ M-2에서 고친 것: 첫 결함 주입에서 키 대조 제거가 SC-G1A-05·07
 
 M-2:
 
-- M-2는 TLS 단계에서 CA 체인·유효기간·폐기·KeyUsage·EKU를 확인하지 않는다. 인증 판단은 등록 키 대조 필터 하나에 달려 있다. 필터를 거치지 않는 경로가 없음은 컨트롤러가 없는 경로와 `/error` 요청, 오류 디스패치의 단위 테스트로만 확인했다. Tomcat 단계의 오류(잘못된 요청 등)로 생기는 오류 디스패치는 실행하지 않았다. 토큰 엔드포인트 등 다른 경로는 아직 없다.
-- 기본 검증기 교체 후 알고리즘 제약이 남는다는 것은 소스로만 확인했다(SRC-55). 금지된 알고리즘의 인증서로 실행하지 않았다. CertificateVerify 없이 Finished를 보내는 경우의 거부도 소스로만 확인했다(SRC-54).
+- M-2는 TLS 단계에서 CA 체인·유효기간·폐기·KeyUsage·EKU를 확인하지 않는다. 인증 판단은 등록 키 대조 필터 하나에 달려 있다. 필터를 거치지 않는 경로가 없음은 컨트롤러가 없는 경로, `/error` 요청, Tomcat이 필터 체인 전에 404로 끝낸 요청의 실제 ERROR 디스패치(`/WEB-INF/web.xml`)로 확인했다. ASYNC 디스패치는 해당 경로가 없어 실행하지 않았다. REQUEST 디스패치 안에서 ERROR 디스패치가 중첩되면 `OncePerRequestFilter`는 필터 본문을 실행하지 않고 다음 필터로 넘긴다(SRC-58). Tomcat에서는 ERROR 디스패치가 REQUEST 처리 뒤에 따로 실행되는 것을 관찰했고, 중첩 디스패치는 실행하지 않았다. Tomcat이 처리 파이프라인 전에 거부하는 요청(예: `/%2e%2e/x`의 400)은 필터와 애플리케이션 모두 실행되지 않는다(저장소 밖 관찰 실험). 토큰 엔드포인트 등 다른 경로는 아직 없다.
+- 기본 검증기 교체 후 남는 알고리즘 제약 중 실행으로 확인한 것은 인증서 서명 알고리즘과 서버 지원 서명 방식 목록의 대조뿐이다(SHA224withECDSA). JDK 비활성 알고리즘 설정의 키 길이·알고리즘 조건은 소스로만 확인했다(SRC-55). SHA1withECDSA 인증서는 수락된다. CertificateVerify 없이 Finished를 보내는 경우의 거부도 소스로만 확인했다(SRC-54).
 - KeyUsage·EKU는 확인하지 않는다. 고객사 인증서에 이 확장을 요구할지는 정하지 않았다.
 - 공개키를 비교하므로 같은 키로 만든 다른 인증서(DN·유효기간이 다른 인증서)도 수락된다. RFC 8705 2.2절은 등록된 인증서와의 일치를 말한다(SPEC-63 일부). 등록 대상(인증서 또는 공개키)은 U-30과 G2에서 다룬다.
 - 유효기간은 애플리케이션의 시계로 확인한다. 고객사와 서버의 시계 차이 허용은 두지 않았다.
