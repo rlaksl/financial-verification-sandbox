@@ -1,6 +1,6 @@
 # G1-a 애플리케이션 mTLS 종료 결과
 
-기준일: 2026-12-15
+기준일: 2026-12-16
 
 관문 정의와 기대 결과는 [PoC 계획](plan.md) 5.1절, Issue는 #32다. 이 문서는 실행 결과만 기록한다.
 
@@ -13,11 +13,16 @@
 | M-1의 CRL 폐기 확인, PoC 실험용 고객사 상태 확인 | 구현 (3절) |
 | SC-G1A-01 ~ 07 (M-1) | 실행 (2절). SC-G1A-01 ~ 04는 CRL 폐기 확인과 고객사 상태 확인을 더한 구성에서 다시 실행 |
 | SC-G1A-08 (M-1) | 판정 (2절). 0-RTT 요청은 실행하지 않았고 핸드셰이크 관찰·소스·명세로 해당 없음으로 판정. 현재 M-1 SunJSSE 구성에 한함 |
-| SC-G1A-01 ~ 08 (M-2), SC-G1A-09 ~ 12 | 미실행 |
+| M-2 구성 후보 `optionalNoCA` | 실행으로 확인 (3.3절). 이 Tomcat·JSSE 구성에서는 CA 검증을 생략하지 않아 미채택 |
+| M-2 리스너: M-2 전용 신뢰 관리자, 등록 공개키 대조 | 구현 (3.2절) |
+| SC-G1A-01 ~ 08 (M-2) | SC-G1A-01·02·04 ~ 07 실행, SC-G1A-03 해당 없음(M-1 구성으로 정의된 시나리오), SC-G1A-08 판정 (2.2절). 기본 검증기 교체의 회귀 확인도 실행 |
+| SC-G1A-09 ~ 12 | 미실행. 처리 범위는 따로 정한다 |
 
 관문 종합 판정은 하지 않는다. 필수 시나리오 일부만 실행했다.
 
-## 2. 시나리오 판정 (M-1)
+## 2. 시나리오 판정
+
+### 2.1 M-1
 
 | 시나리오 | 판정 상태 | 관찰 결과 | 테스트 |
 | --- | --- | --- | --- |
@@ -46,7 +51,39 @@
   - 명세: early_data 확장이 없는 티켓의 PSK로는 early data가 허용되지 않는다(SPEC-66, 판단).
   - 한계: 0-RTT 요청을 직접 보내지 않았다. JSSE 클라이언트는 0-RTT를 보낼 수 없다. 규칙을 어기고 early data를 보내는 클라이언트에 대한 서버 동작은 확인하지 않았다. TLS 구현이나 구성이 바뀌면(G1-b의 프록시 등) 다시 판정한다.
 
+### 2.2 M-2
+
+| 시나리오 | 판정 상태 | 관찰 결과 | 테스트 |
+| --- | --- | --- | --- |
+| SC-G1A-01 | 통과 | TLS 1.3 핸드셰이크 후 HTTP 200. 공개키가 등록된 자체 서명 인증서의 주체 DN을 애플리케이션이 응답했고 테스트가 만든 인증서의 DN과 일치 | `scG1a01_registeredSelfSignedCertificate_isObtainedByApplication` |
+| SC-G1A-02 | 통과 | 거부. 서버가 TLS 핸드셰이크 단계에서 `certificate_required` alert로 끊었고 애플리케이션에 도달하지 않음 | `scG1a02_noCertificate_isRejectedBeforeApplication` |
+| SC-G1A-03 | 해당 없음 | PoC 계획 5.1절에서 "신뢰하지 않는 CA의 인증서 (M-1 구성)"으로 정의된 시나리오다. M-2는 CA를 신뢰 기준으로 쓰지 않는다. M-2에서 대응하는 경우(미등록 키, 같은 DN의 다른 키, 발급자와 주체가 다른 인증서)는 아래 회귀 확인에서 실행했고, 관문 시나리오로는 G2(SC-G2-02 ~ 04)에서 다룬다 | 테스트 없음 |
+| SC-G1A-04 | 통과 | 거부. 공개키가 등록된 만료 자체 서명 인증서를 TLS는 수락했고(M-2는 TLS 단계에서 유효기간을 확인하지 않음) 애플리케이션 필터가 시계 기준으로 403(`outside-validity`) | `scG1a04_expiredSelfSignedCertificateWithRegisteredKey_isRejectedByApplication` |
+| SC-G1A-05 | 통과 | 거부. 등록 공개키를 지우기 전에는 200, 지운 뒤 새 연결(새 SSLContext, 전체 핸드셰이크에서 인증서 선택 1회)은 403(`unregistered`). 폐기 방식은 PoC 계획의 "M-2: 등록 키 제거"이며, SC-G2-05의 반영 시간 측정은 하지 않았다 | `scG1a05_removedKey_isRejectedOnNewConnection` |
+| SC-G1A-06 | 통과 | 같은 TLS 연결의 첫 요청은 200. 고객사를 비활성화한 뒤 같은 연결의 다음 요청은 403(`inactive`). 두 요청에서 서버가 본 클라이언트 포트가 같았다 | `scG1a06_customerDeactivatedWhileConnectionIsKept_isRejectedOnNextRequest` |
+| SC-G1A-07 | 통과 | 첫 연결(전체 핸드셰이크)은 200. 등록 공개키를 지운 뒤 같은 클라이언트 설정으로 새 TCP 연결을 열자 TLS 1.3 세션 재개로 핸드셰이크했고 애플리케이션이 403(`unregistered`)으로 거부 | `scG1a07_resumedSessionAfterKeyRemoval_isRejectedByApplication` |
+| SC-G1A-08 | 해당 없음 (현재 M-2 SunJSSE 구성에 한함) | 서버가 발급한 세션 티켓 2건의 확장 목록이 비어 있었고 JSSE 로그 전체에 `early_data`가 없었다. 근거와 한계는 M-1과 같다(2.1절). 신뢰 관리자가 바뀐 구성이라 다시 관찰했다 | 테스트 없음. JSSE 핸드셰이크 로그 (4절) |
+
+- 거부 단계: TLS 단계 거부는 2.1절과 같은 단언(협상 버전 TLS 1.3, 응답 없음, 서버가 보낸 alert, 애플리케이션 도달 없음)으로 확인했다. 애플리케이션 단계 거부는 요청이 애플리케이션에 한 번 도달했고 등록 키 대조 필터가 403과 사유를 응답한 것으로 확인했다.
+- SC-G1A-07의 세션 재개 확인: 인증서 선택 횟수가 전체 핸드셰이크 1회, 재개 0회였다(테스트, CI 포함). JSSE 핸드셰이크 로그(로컬 실행)에서 서버와 클라이언트 모두 `Resuming session`을 기록했고, 재개된 핸드셰이크에는 CertificateRequest, Certificate, CertificateVerify가 없었다.
+
+**기본 검증기 교체의 회귀 확인 (M-2, 실제 TLS 연결)**
+
+| 확인 | 관찰 결과 | 테스트 |
+| --- | --- | --- |
+| 같은 주체 DN, 미등록 공개키 | TLS는 수락, 애플리케이션이 403(`unregistered`) | `sameSubjectDnWithUnregisteredKey_isRejectedByApplication` |
+| CA가 발급한 인증서(공개키는 등록) | TLS는 CA 체인을 검증하지 않고 수락, 애플리케이션이 403(`not-self-issued`) | `caIssuedCertificateWithRegisteredKey_isRejectedAsNotSelfIssued` |
+| 등록된 인증서와 맞지 않는 개인키 | 서버가 `handshake_failure` alert로 끊었고 애플리케이션에 도달하지 않음. JSSE 로그의 서버 쪽 원인은 `Invalid CertificateVerify signature` | `privateKeyNotMatchingRegisteredCertificate_isRejectedByTls` |
+| 컨트롤러가 없는 경로, `/error` | 미등록 공개키로 요청하면 두 경로 모두 403(`unregistered`) | `unmappedAndErrorPaths_requireRegisteredKey` |
+| 클라이언트의 서버 인증서 검증 | 서버 인증서를 서명하지 않은 CA만 신뢰하는 클라이언트는 PKIX 실패로 핸드셰이크를 끝내지 못했고 애플리케이션에 도달하지 않음 | `clientStillRejectsServerCertificateItDoesNotTrust` |
+
+- 개인키 불일치는 기존 테스트 클라이언트(`TlsTestClient`)에 인증서 체인과 다른 개인키를 돌려주는 키 관리자를 테스트 안에서 넘겨 실행했다. 별도 하네스는 쓰지 않았다. CertificateVerify를 보내지 않고 Finished를 보내는 경우는 JSSE 클라이언트로 만들 수 없어 실행하지 않았다(소스 확인, SRC-54).
+- 단위 테스트: 신뢰 관리자(`SelfSignedClientTrustManagerTest` 6건), 커스터마이저(`SelfSignedClientConfigurationTest` 2건), 필터와 레지스트리(`RegisteredKeyFilterTest` 14건: 인증서 없음·빈 체인, 발급자와 주체 다름, 유효기간 전후와 경계, 미등록·제거된 키, 비활성, 오류 디스패치, P-256 외 키 등록 거부, 다른 고객사 키 등록 거부).
+- 결함 주입: 4절.
+
 ## 3. 구성
+
+### 3.1 M-1
 
 | 항목 | 내용 |
 | --- | --- |
@@ -61,16 +98,62 @@
 
 주체 DN 대조는 보호 경로의 고객사 상태 확인에만 넣었다. 토큰 엔드포인트의 tls_client_auth는 다루지 않았다.
 
+### 3.2 M-2
+
+| 항목 | 내용 |
+| --- | --- |
+| 리스너 | Spring Boot 내장 Tomcat이 TLS를 직접 종료한다 (D-X74). 신뢰 저장소는 두지 않는다 |
+| 클라이언트 인증서 요구 | TomcatConnectorCustomizer(E2)가 모든 SSLHostConfig에 `certificateVerification=required`와 `trustManagerClassName`(M-2 전용 신뢰 관리자)을 지정한다. Tomcat은 신뢰 관리자 클래스 이름이 있으면 신뢰 저장소 대신 그 클래스의 인스턴스 하나를 쓴다 (SRC-53) |
+| 신뢰 관리자 (M-2 전용) | 비어 있지 않은 클라이언트 체인을 CA 검증 없이 받아들이고, 서버 인증서 검증에 쓰이면 항상 거부하며, CertificateRequest에 CA 목록을 넣지 않는다. 범용 Trust-All이 아니다. `X509ExtendedTrustManager`가 아닌 `X509TrustManager`로 구현해 JSSE가 래퍼로 감싸 알고리즘 제약을 확인하게 했다 (SRC-55) |
+| 인증 필터 | 요청마다 인증서 있음 → 발급자 = 주체(self-issued) → 주입한 시계 기준 유효기간(경계 포함, SPEC-67) → 등록 공개키와 바이트 일치 → 고객사 활성 순으로 확인하고, 하나라도 맞지 않으면 403과 사유를 응답한다. 모든 경로와 모든 디스패치(ERROR·ASYNC 포함)에 적용하고 다른 애플리케이션 필터보다 먼저 실행한다. 403은 관찰용 응답이다 |
+| 고객사 상태 (PoC 실험 구성) | 메모리에 고객사별 등록 공개키(X.509 SubjectPublicKeyInfo 인코딩)와 활성 여부를 둔다. 비교 기준은 SRC-10과 같은 공개키 바이트 비교다. EC P-256 키만 등록한다(D-X75). 공개키 등록 방식(U-30)과 애플리케이션 수준 상태 확인의 범위(T-27)는 미정이다 |
+| 인증서 | 테스트 실행 중 keytool로 만든 자체 서명 인증서. EC P-256, SHA256withECDSA (D-X75), `ku=digitalSignature`, `eku=clientAuth`. M-2는 이 두 확장을 확인하지 않는다 |
+| 확장 방식 | E1 (SSL 번들: 서버 키 저장소), E2 (TomcatConnectorCustomizer, JDK 공개 인터페이스 `X509TrustManager` 구현). 클라이언트 인증서용 기본 신뢰 관리자를 교체했다 |
+
+**기본 검증기 교체로 사라지는 검증과 유지되는 검증**
+
+| 검증 | 기본 구성 (JSSE PKIX, M-1) | M-2 | 근거 |
+| --- | --- | --- | --- |
+| 인증서 없음 거부 | TLS 단계 | 유지 (TLS 단계, `required`) | 실행 (SC-G1A-02) |
+| 개인키 소유 증명 (CertificateVerify 서명) | TLS 단계 | 유지. 서버는 받은 인증서의 공개키로 CertificateVerify를 검증하고, 기대한 CertificateVerify 없이 Finished가 오면 거부한다. 신뢰 관리자와 무관하다 | 소스 확인 (SRC-54). 서명 불일치는 실행, CertificateVerify 생략은 미실행 |
+| CertificateVerify 서명 방식 제한 | TLS 단계 | 유지 (서버가 지원하는 서명 방식만 수락) | 소스 확인 (SRC-54) |
+| 인증서 체인의 알고리즘 제약 | TLS 단계 (PKIX 검증) | 유지 (JSSE의 신뢰 관리자 래퍼) | 소스 확인 (SRC-55). 실행 미검증 |
+| CA 체인과 신뢰 앵커 | TLS 단계 | 사라짐. 등록 공개키 대조가 대신한다 | 실행 (CA 발급 인증서, 미등록 키) |
+| 유효기간 | TLS 단계 | TLS 단계에서는 사라짐. 애플리케이션 필터가 시계로 확인 | 실행 (SC-G1A-04), 단위 테스트 (경계) |
+| 폐기 | TLS 단계 (M-1은 CRL 지정) | 사라짐. 등록 공개키 제거가 대신한다 | 실행 (SC-G1A-05·07) |
+| KeyUsage `digitalSignature`, EKU `clientAuth` | TLS 단계 (체인에 신뢰 앵커가 아닌 종단 인증서가 있을 때) | 사라짐. 확인하지 않는다 | 소스 확인 (SRC-56) |
+| 발급자 = 주체 (self-issued) | 해당 없음 | 애플리케이션 필터 | 실행 |
+| 인증서 자체의 서명 (self-signed) | 해당 없음 | 확인하지 않는다 | 아래 |
+
+**self-issued와 self-signed.** RFC 5280 3.2절은 두 용어를 CA 인증서에 대해 정의한다. self-issued는 발급자와 주체가 같은 인증서이고, self-signed는 그중 인증서에 담긴 공개키로 서명을 검증할 수 있는 인증서다(SPEC-67). RFC 8705 2.2절은 이 방식에서 서버가 클라이언트 인증서 체인을 검증하지 않고, 핸드셰이크에서 제시된 인증서가 그 고객사에 등록된 인증서와 일치하면 인증한다고 정한다. 인증서가 self-signed여야 한다는 요구는 2.2절에 없다(SPEC-63 중 2.2절 확인). 기존 문서가 요구하는 확인은 발급자 = 주체와 공개키 대조(T-36, SRC-10)와 발급자와 주체가 다른 인증서의 거부(SC-G2-04)다. M-2 PoC는 이 범위만 확인하고 인증서 자체의 서명은 확인하지 않는다. 개인키 소유는 CertificateVerify가 증명한다(판단).
+
+### 3.3 `optionalNoCA` 실행 확인 (미채택)
+
+M-2 구성 후보로 Tomcat의 `certificateVerification=optionalNoCA`를 실제 HTTPS로 확인했다(2026-12-16, 저장소 밖 실험 프로젝트, 같은 버전 조합). E1(SSL 번들)과 E2(TomcatConnectorCustomizer로 `optionalNoCA` 지정)를 쓰고 신뢰 관리자는 바꾸지 않았다. 클라이언트는 서버 인증서와 호스트 이름을 검증하고 지정한 자체 서명 인증서를 항상 보냈다. 기동 후 서버 설정 값이 `OPTIONAL_NO_CA`임을 읽어 확인했다.
+
+| 경우 | 서버 신뢰 저장소 | 클라이언트 인증서 | 결과 |
+| --- | --- | --- | --- |
+| W1 | 있음 (다른 자체 서명 인증서 1건) | 자체 서명, 신뢰 저장소에 없음 | 인증서 전송. 서버가 `certificate_unknown`으로 거부, 애플리케이션 도달 없음 |
+| W2 (대조) | 있음 | 자체 서명, 신뢰 저장소에 있음 | 200, 애플리케이션이 인증서 취득 |
+| W3 | 있음 | 없음 | 핸드셰이크 성공, 애플리케이션 도달, 인증서 없음 |
+| N1 | 없음 | 자체 서명 | 인증서 전송. 서버가 `certificate_unknown`으로 거부, 애플리케이션 도달 없음 |
+| N2 | 없음 | 없음 | 핸드셰이크 성공, 애플리케이션 도달, 인증서 없음 |
+
+- W1·N1의 서버 쪽 원인(JSSE 핸드셰이크 로그): JSSE 기본 신뢰 관리자의 `PKIX path building failed`. N에서 서버가 JDK 기본 신뢰 저장소로 검증했다는 것은 추정이다(로그의 기본 신뢰 저장소 로드가 서버 쪽 것인지 로그만으로 구분되지 않음).
+- 판단: 이 구성(Tomcat 11.0.27 NIO + JSSE, Spring Boot 4.2.0, JDK 25.0.5.1)에서 `optionalNoCA`는 클라이언트 인증서를 선택 사항으로 만들 뿐 CA 검증을 생략하지 않았다(SRC-44·46과 일치). 그래서 M-2 구성으로 채택하지 않았다. Tomcat의 OpenSSL 구현, TLS 1.2, 다른 버전은 실행하지 않았으며, 이 결과를 M-2나 `self_signed_tls_client_auth`가 불가능하다는 뜻으로 일반화하지 않는다.
+- 실험 코드와 로그는 저장소에 넣지 않았다.
+
 ## 4. 재현 정보
 
 | 항목 | 내용 |
 | --- | --- |
-| 커밋 | 실행 증거별 기준 커밋. a792ae1: `./gradlew clean test` 16건(`CrlConfigurationTest` 없음), JSSE 핸드셰이크 로그, 결함 주입. 9682986: `./gradlew clean test` 20건. 5ae4e6f: `./gradlew clean test` 20건(아래 결과 행) |
+| 커밋 | 실행 증거별 기준 커밋. a792ae1: `./gradlew clean test` 16건(`CrlConfigurationTest` 없음), JSSE 핸드셰이크 로그, 결함 주입. 9682986: `./gradlew clean test` 20건. 5ae4e6f: `./gradlew clean test` 20건. M-2(2.2절)와 아래 결과 행은 M-2를 추가한 커밋의 코드로 실행했다 |
 | 명령 | `poc/`에서 `./gradlew clean test` |
 | 환경 | Windows 11 x64, Eclipse Temurin 25.0.5.1+2, Gradle 9.9.4 (Wrapper, 배포본 SHA-256 고정), Spring Boot 4.2.0, Apache Tomcat 11.0.27 (실행 로그 기준) |
-| 결과 | 종료 코드 0. `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건 통과, 실패·건너뜀 0 (커밋 5ae4e6f와 같은 코드로 로컬 실행) |
+| 결과 | 종료 코드 0. M-1: `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건. M-2: `G1aM2ScenarioTest` 11건, `RegisteredKeyFilterTest` 14건, `SelfSignedClientConfigurationTest` 2건, `SelfSignedClientTrustManagerTest` 6건. 모두 53건 통과, 실패·건너뜀 0. M-1 코드는 바뀌지 않았고 같은 실행에서 회귀로 다시 통과했다(공유 `TestPki`에 자체 서명 인증서의 유효기간 인자만 추가) |
 | 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 거부 사유, 실패 원인). 판정 근거는 이 로컬 실행 산출물이며, CI의 `poc-tests` 결과는 넣지 않았다 |
-| JSSE 핸드셰이크 로그 | 같은 명령에 환경 변수 `JAVA_TOOL_OPTIONS=-Djavax.net.debug=ssl:handshake`를 주고 SC-G1A-05·07만 실행했다. 테스트 세션의 핸드셰이크 값이 들어 있어 저장소에 넣지 않았다 |
+| JSSE 핸드셰이크 로그 | 같은 명령에 환경 변수 `JAVA_TOOL_OPTIONS=-Djavax.net.debug=ssl:handshake`를 주고 M-1은 SC-G1A-05·07, M-2는 SC-G1A-07과 개인키 불일치만 실행했다. 테스트 세션의 핸드셰이크 값이 들어 있어 저장소에 넣지 않았다 |
+| 결함 주입 (M-2) | 한 번에 하나씩 바꾸고 `./gradlew :m2:test`를 실행한 뒤 되돌렸다(되돌린 파일의 SHA-256이 원본과 같음을 확인). 8건 모두 테스트가 실패했다. 키 대조 제거: 미등록 키·CA 발급·경로 시나리오와 단위 테스트 등 5건(SC-G1A-04·CA 발급은 다른 고객사 키 등록 거부로 실패). 키 제거 무효화: SC-G1A-05·07과 단위 테스트 3건. 유효기간 확인 제거: SC-G1A-04와 단위 테스트 3건. 발급자 = 주체 확인 제거: 2건. 비활성 확인 제거: SC-G1A-06 등 2건. 오류 디스패치 건너뛰기: 단위 테스트 1건. 신뢰 관리자 지정 제거: SC-G1A-01 등 10건(서버가 JDK 기본 신뢰 저장소로 검증). `required` 대신 `optional`: SC-G1A-02 등 2건 |
 | 이전 실행 증거 | 2절의 JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행한 증거이며 9682986, 5ae4e6f에서 다시 실행하지 않았다. `CrlConfigurationTest`는 9682986에서 추가한 테스트로, 이 증거에 포함되지 않는다 |
 
 ## 5. 실행 중 발견한 문제
@@ -81,6 +164,8 @@ PR 리뷰에서 두 가지를 더 고쳤다.
 
 - 거부 단언이 모든 `SSLException`을 거부 성공으로 봤다. 결함 주입으로 확인했다. 클라이언트의 신뢰 저장소를 서버 인증서를 서명하지 않은 다른 테스트 CA로 바꾸면, SC-G1A-02는 클라이언트 쪽 PKIX 실패(`PKIX path building failed`, 서버 도달 전 핸드셰이크 실패)인데도 수정 전 단언으로는 통과했고 수정 후 단언으로는 실패했다. 수정 후 실패는 협상 버전 단언에서 먼저 났다. 주입은 되돌렸다 (F1, 테스트 결함).
 - 테스트 인증서를 만드는 keytool의 60초 제한 시간이 출력 읽기 때문에 동작하지 않았다. 출력을 파일로 받고, 표준 입력을 닫고, 시간 초과·인터럽트 시 프로세스를 종료하도록 고쳤다. 오류 메시지에서는 저장소 비밀번호를 가린다. 시간 초과와 인터럽트 경로는 실행하지 않았다.
+
+M-2에서 고친 것: 첫 결함 주입에서 키 대조 제거가 SC-G1A-05·07로는 드러나지 않았다. 두 시나리오는 키 제거의 반영을 확인하는 것이어서 정상이지만, 확인 중에 일부 테스트만 등록하는 고객사의 키가 다른 테스트에 남아 결과가 실행 순서에 따라 달라질 수 있음을 발견했다. 테스트마다 그 키를 지우도록 고치고, 키 제거 무효화 주입을 더해 결함 주입 전체를 다시 실행했다 (F1, 테스트 결함).
 
 2절은 수정 후 결과다.
 
@@ -97,3 +182,15 @@ PR 리뷰에서 두 가지를 더 고쳤다.
 - SC-G1A-07의 재개 확인 중 JSSE 로그 근거는 로컬 실행에만 있다. CI에서는 인증서 선택 횟수로만 확인한다.
 - 고객사 상태는 메모리 구성이다. 등록할 때의 DN 중복 확인과 등록은 원자적이지 않다. 상태 변경과 동시에 처리되는 요청의 순서, 여러 인스턴스 사이의 반영은 다루지 않았다.
 - FR-AUTH-07·08은 토큰 기준 요구사항이다. 이번 시나리오는 인증서로 인증한 요청을 애플리케이션이 거부하는지만 확인했고, 토큰 발급·거부와 재활성화(FR-AUTH-08)는 다루지 않았다.
+
+M-2:
+
+- M-2는 TLS 단계에서 CA 체인·유효기간·폐기·KeyUsage·EKU를 확인하지 않는다. 인증 판단은 등록 키 대조 필터 하나에 달려 있다. 필터를 거치지 않는 경로가 없음은 컨트롤러가 없는 경로와 `/error` 요청, 오류 디스패치의 단위 테스트로만 확인했다. Tomcat 단계의 오류(잘못된 요청 등)로 생기는 오류 디스패치는 실행하지 않았다. 토큰 엔드포인트 등 다른 경로는 아직 없다.
+- 기본 검증기 교체 후 알고리즘 제약이 남는다는 것은 소스로만 확인했다(SRC-55). 금지된 알고리즘의 인증서로 실행하지 않았다. CertificateVerify 없이 Finished를 보내는 경우의 거부도 소스로만 확인했다(SRC-54).
+- KeyUsage·EKU는 확인하지 않는다. 고객사 인증서에 이 확장을 요구할지는 정하지 않았다.
+- 공개키를 비교하므로 같은 키로 만든 다른 인증서(DN·유효기간이 다른 인증서)도 수락된다. RFC 8705 2.2절은 등록된 인증서와의 일치를 말한다(SPEC-63 일부). 등록 대상(인증서 또는 공개키)은 U-30과 G2에서 다룬다.
+- 유효기간은 애플리케이션의 시계로 확인한다. 고객사와 서버의 시계 차이 허용은 두지 않았다.
+- 신뢰 관리자 클래스 지정은 Tomcat의 JSSE 구현 설정이다(SRC-53). OpenSSL 구현에서의 동작은 확인하지 않았다.
+- SC-G1A-08(M-2)은 M-1과 같은 이유로 0-RTT 요청을 직접 보내지 않았다.
+- 등록 공개키는 메모리 구성이다. 등록할 때의 중복 확인과 등록은 원자적이지 않고, 상태 변경과 동시에 처리되는 요청의 순서와 여러 인스턴스 사이의 반영은 다루지 않았다(M-1과 같음).
+- SC-G1A-05의 반영 시간(SC-G2-05)은 측정하지 않았다.
