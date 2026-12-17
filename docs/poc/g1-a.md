@@ -157,7 +157,7 @@ M-2 구성 후보로 Tomcat의 `certificateVerification=optionalNoCA`를 실제 
 | 결과 | 종료 코드 0. M-1: `G1aM1ScenarioTest` 7건, `CustomerStatusFilterTest` 7건, `CrlConfigurationTest` 4건, `ClientCertificateControllerTest` 2건. M-2: `G1aM2ScenarioTest` 11건, `RegisteredKeyFilterTest` 14건, `SelfSignedClientConfigurationTest` 2건, `SelfSignedClientTrustManagerTest` 6건. 모두 53건 통과, 실패·건너뜀 0 (커밋 7cc9725). 리뷰 대응 후 `G1aM2ScenarioTest`가 13건이 되어 모두 55건 통과, 실패·건너뜀 0 (커밋 9ad8fe6과 그 다음 리뷰 대응 커밋에서 각각 실행). M-1 코드는 바뀌지 않았고 같은 실행에서 회귀로 다시 통과했다. 공유 코드는 `TestPki`의 자체 서명 인증서에 유효기간·서명 알고리즘 인자를, `TlsTestClient`에 연결을 닫는 마지막 요청의 Content-Length 없는 응답 읽기를 추가했다 |
 | 증거 | Gradle 테스트 결과 XML의 표준 출력 `[evidence]` 줄 (시나리오, 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 상태 코드, 거부 사유, 실패 원인). 판정 근거는 이 로컬 실행 산출물이며, CI의 `poc-tests` 결과는 넣지 않았다 |
 | JSSE 핸드셰이크 로그 | 같은 명령에 환경 변수 `JAVA_TOOL_OPTIONS=-Djavax.net.debug=ssl:handshake`를 주고 M-1은 SC-G1A-05·07, M-2는 SC-G1A-07과 개인키 불일치(7cc9725), 알고리즘 제약 테스트(9ad8fe6)만 실행했다. 테스트 세션의 핸드셰이크 값이 들어 있어 저장소에 넣지 않았다 |
-| 결함 주입 (M-2) | 한 번에 하나씩 바꾸고 `./gradlew :m2:test`를 실행한 뒤 되돌렸다(되돌린 파일의 SHA-256이 원본과 같음을 확인). 8건 모두 테스트가 실패했다. 키 대조 제거: 미등록 키·CA 발급·경로 시나리오와 단위 테스트 등 5건(SC-G1A-04·CA 발급은 다른 고객사 키 등록 거부로 실패). 키 제거 무효화: SC-G1A-05·07과 단위 테스트 3건. 유효기간 확인 제거: SC-G1A-04와 단위 테스트 3건. 발급자 = 주체 확인 제거: 2건. 비활성 확인 제거: SC-G1A-06 등 2건. 오류 디스패치 건너뛰기: 단위 테스트 1건(`asyncAndErrorDispatches_areNotSkipped`. `errorDispatch_isFiltered`는 오류 요청 URI 속성이 없어 통과했다, F2). 신뢰 관리자 지정 제거: SC-G1A-01 등 10건(서버가 JDK 기본 신뢰 저장소로 검증). `required` 대신 `optional`: SC-G1A-02 등 2건. 리뷰 대응 후 2건을 더했다(9ad8fe6). 신뢰 관리자를 `X509ExtendedTrustManager`로 변경: 알고리즘 제약 테스트와 클래스 계층 단위 테스트 2건 실패. 오류 디스패치 건너뛰기(`shouldNotFilterErrorDispatch` true): 실제 ERROR 디스패치 테스트와 `asyncAndErrorDispatches_areNotSkipped` 2건 실패. F2 수정 후 같은 주입을 다시 실행해 `errorDispatch_isFiltered`까지 3건 실패했다 |
+| 결함 주입 (M-2) | 한 번에 하나씩 바꾸고 `./gradlew :m2:test`를 실행한 뒤 되돌렸다(되돌린 파일의 SHA-256이 원본과 같음을 확인). 8건 모두 테스트가 실패했다. 키 대조 제거: 미등록 키·CA 발급·경로 시나리오와 단위 테스트 등 5건(SC-G1A-04·CA 발급은 다른 고객사 키 등록 거부로 실패). 키 제거 무효화: SC-G1A-05·07과 단위 테스트 3건. 유효기간 확인 제거: SC-G1A-04와 단위 테스트 3건. 발급자 = 주체 확인 제거: 2건. 비활성 확인 제거: SC-G1A-06 등 2건. 오류 디스패치 건너뛰기: 단위 테스트 1건(`asyncAndErrorDispatches_areNotSkipped`. `errorDispatch_isFiltered`는 오류 요청 URI 속성이 없어 통과했다, 5절). 신뢰 관리자 지정 제거: SC-G1A-01 등 10건(서버가 JDK 기본 신뢰 저장소로 검증). `required` 대신 `optional`: SC-G1A-02 등 2건. 리뷰 대응 후 2건을 더했다(9ad8fe6). 신뢰 관리자를 `X509ExtendedTrustManager`로 변경: 알고리즘 제약 테스트와 클래스 계층 단위 테스트 2건 실패. 오류 디스패치 건너뛰기(`shouldNotFilterErrorDispatch` true): 실제 ERROR 디스패치 테스트와 `asyncAndErrorDispatches_areNotSkipped` 2건 실패. 이 테스트를 고친 뒤(5절) 같은 주입을 다시 실행해 `errorDispatch_isFiltered`까지 3건 실패했다 |
 | 이전 실행 증거 | 2절의 JSSE 핸드셰이크 로그와 결함 주입은 커밋 a792ae1과 같은 코드로 실행한 증거이며 9682986, 5ae4e6f에서 다시 실행하지 않았다. `CrlConfigurationTest`는 9682986에서 추가한 테스트로, 이 증거에 포함되지 않는다 |
 
 ## 5. 실행 중 발견한 문제
@@ -171,7 +171,7 @@ PR 리뷰에서 두 가지를 더 고쳤다.
 
 M-2에서 고친 것: 첫 결함 주입에서 키 대조 제거가 SC-G1A-05·07로는 드러나지 않았다. 두 시나리오는 키 제거의 반영을 확인하는 것이어서 정상이지만, 확인 중에 일부 테스트만 등록하는 고객사의 키가 다른 테스트에 남아 결과가 실행 순서에 따라 달라질 수 있음을 발견했다. 테스트마다 그 키를 지우도록 고치고, 키 제거 무효화 주입을 더해 결함 주입 전체를 다시 실행했다 (F1, 테스트 결함).
 
-리뷰에서 고친 것: 오류 디스패치 단위 테스트 `errorDispatch_isFiltered`는 디스패치 유형만 ERROR로 두고 오류 요청 URI 속성을 넣지 않았다. `OncePerRequestFilter`는 이 속성으로 ERROR 디스패치를 판단하므로(SRC-58) 오류 디스패치 건너뛰기를 주입해도 이 테스트는 통과했다. 컨테이너처럼 속성을 설정하도록 고치고 같은 주입으로 실패함을 확인했다 (F2, 테스트 결함).
+리뷰에서 고친 것: 오류 디스패치 단위 테스트 `errorDispatch_isFiltered`는 디스패치 유형만 ERROR로 두고 오류 요청 URI 속성을 넣지 않았다. `OncePerRequestFilter`는 이 속성으로 ERROR 디스패치를 판단하므로(SRC-58) 오류 디스패치 건너뛰기를 주입해도 이 테스트는 통과했다. 컨테이너처럼 속성을 설정하도록 고치고 같은 주입으로 실패함을 확인했다 (F1, 테스트 결함).
 
 2절은 수정 후 결과다.
 
