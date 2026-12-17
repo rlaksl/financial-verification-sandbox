@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
 import java.security.cert.X509Certificate;
@@ -121,11 +122,13 @@ class RegisteredKeyFilterTest {
   }
 
   // 오류 처리 디스패치도 이 필터를 거친다 (인증 필터 우회 경로).
+  // OncePerRequestFilter는 오류 요청 URI 속성으로 ERROR 디스패치를 판단하므로(SRC-58) 컨테이너처럼 함께 설정한다.
   @Test
   void errorDispatch_isFiltered() throws Exception {
     customers.register("customer-1", registeredKey);
     MockHttpServletRequest request = new MockHttpServletRequest();
     request.setDispatcherType(DispatcherType.ERROR);
+    request.setAttribute(RequestDispatcher.ERROR_REQUEST_URI, "/client-certificate");
 
     assertRejected(filterAt(NOT_BEFORE), request, "no-certificate");
   }
