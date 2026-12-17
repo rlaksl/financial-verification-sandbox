@@ -83,14 +83,17 @@ public final class TlsTestClient {
         + (last ? "Connection: close\r\n" : "") + "\r\n";
       out.write(request.getBytes(StandardCharsets.US_ASCII));
       out.flush();
-      return read(socket.getInputStream(), certificateSent, protocol);
+      return read(socket.getInputStream(), last, certificateSent, protocol);
     } catch (IOException e) {
       return new Result(true, certificateSent, protocol, null, null, e);
     }
   }
 
   // 같은 연결에서 다음 응답을 읽을 수 있도록 헤더 끝까지 읽은 뒤 본문은 Content-Length만큼만 읽는다.
-  private static Result read(InputStream in, boolean certificateSent, String protocol) throws IOException {
+  // Content-Length가 없는 응답(Spring 오류 응답의 chunked 등)은 연결을 닫는 마지막 요청에서만 받고, 본문은 연결이
+  // 닫힐 때까지 그대로 읽는다(chunk 구분자 포함).
+  private static Result read(InputStream in, boolean last, boolean certificateSent, String protocol)
+    throws IOException {
     ByteArrayOutputStream head = new ByteArrayOutputStream();
     int lastFour = 0;
     while (lastFour != 0x0D0A0D0A) {
@@ -106,7 +109,14 @@ public final class TlsTestClient {
       throw new IOException("not an HTTP/1.1 response");
     }
     int status = Integer.parseInt(header.substring(9, 12));
-    int length = contentLength(header);
+    Integer length = contentLength(header);
+    if (length == null) {
+      if (!last) {
+        throw new IOException("response without Content-Length");
+      }
+      return new Result(true, certificateSent, protocol, status,
+        new String(in.readAllBytes(), StandardCharsets.UTF_8), null);
+    }
     byte[] body = in.readNBytes(length);
     if (body.length != length) {
       throw new EOFException("connection closed before the end of the response body");
@@ -114,13 +124,13 @@ public final class TlsTestClient {
     return new Result(true, certificateSent, protocol, status, new String(body, StandardCharsets.UTF_8), null);
   }
 
-  private static int contentLength(String header) throws IOException {
+  private static Integer contentLength(String header) {
     for (String line : header.split("\r\n")) {
       int colon = line.indexOf(':');
       if (colon > 0 && line.substring(0, colon).trim().equalsIgnoreCase("Content-Length")) {
         return Integer.parseInt(line.substring(colon + 1).trim());
       }
     }
-    throw new IOException("response without Content-Length");
+    return null;
   }
 }

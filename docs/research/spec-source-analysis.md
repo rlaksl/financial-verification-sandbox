@@ -27,8 +27,10 @@
 | spring-projects/spring-security | 7.1.1 | a825937b8175ee85872c49d9c7fc25eea8cff991 | 일부 파일만 개별 비교 (SRC-19) |
 | spring-projects/spring-data-redis | 4.2.0 | 5c390dbd32aa1fce6a064f87b8cc554b3beff83f | 캐시 writer, RedisCache |
 | apache/tomcat | 11.0.27 | 52f3b364e5882a5dbcfc42cb8313a7c2ae532c64 | 클라이언트 인증서 설정 (2.9절) |
-| spring-projects/spring-boot | v4.2.0 | 3a36e91f4d92d2e5986092baf8fa1e4848098f01 | Tomcat SSL 설정, 커넥터 커스터마이저 적용 순서 (2.9절) |
+| spring-projects/spring-boot | v4.2.0 | 3a36e91f4d92d2e5986092baf8fa1e4848098f01 | Tomcat SSL 설정, 커넥터 커스터마이저 적용 순서 (2.9절), 필터 등록의 디스패치 유형 (2.10절) |
+| spring-projects/spring-framework | v7.1.0 | f2e4863de60e6a20e827a0aa3c524ffb3ae96ad4 | `OncePerRequestFilter`의 디스패치 처리 (2.10절) |
 | openjdk/jdk25u | jdk-25.0.5.1+2 | d748fac9683a445a8d76c40f132a83604df82efb | SunJSSE early_data, 클라이언트 인증서 거부 alert, TLS 1.3 세션 재개 (2.9절) |
+| Eclipse Temurin 25.0.5.1+2 `lib/src.zip` | — | 파일 SHA-256 5be0e7b5d74253e752dd71fb2fe870880a7428c3461d25a28f2a676f12deca71 | 신뢰 관리자 교체 시 SunJSSE의 클라이언트 인증서 처리 (2.10절). PoC를 실행한 JDK의 소스 |
 
 고정 링크 형식: `https://github.com/spring-projects/spring-security/blob/<커밋>/<경로>#L<줄>`. 줄 번호는 위 태그 기준이다.
 
@@ -191,7 +193,7 @@ RFC 10070 원문에는 aud가 JSON 문자열이어야 하는지 배열이어도 
 | SPEC-62 | OpenID Connect Core 1.0 §9 | private_key_jwt의 jti 필수 여부와 1회 사용 요구의 규범 수준·적용 범위 | T-01 |
 | SPEC-63 | RFC 8705 | mTLS 고객사 인증, 인증서 바인딩 Access Token, 리소스 서버 검증 요구 | T-22, T-36, T-37, T-38 |
 
-SPEC-64·65는 1.8절에서 확인했다.
+SPEC-64·65는 1.8절에서 확인했다. SPEC-63은 2.2절(자체 서명 인증서 방식)과 관련 문장만 1.9절에서 확인했다.
 
 Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기록), 적용 범위, 프로젝트 자체 정책을 구분해 기록한다. 확인 전까지 현재 정책은 자체 정책이다.
 
@@ -212,6 +214,20 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 판단: 애플리케이션이 TLS를 직접 종료하는 PoC 구성에서 TLS 구현이 0-RTT를 지원하지 않으면 SC-G1A-08은 "해당 없음" 후보다. SunJSSE의 지원 여부 근거는 SRC-48이며, SC-G1A-08의 판정은 G1-a에서 한다.
 
 판단 (SPEC-66): early_data 확장이 없는 NewSessionTicket의 PSK로는 early data가 허용되지 않으므로 규칙을 지키는 클라이언트는 그 티켓으로 0-RTT를 보낼 수 없다. SC-G1A-08 판정 결과는 [G1-a 결과](../poc/g1-a.md)에 있다.
+
+### 1.9 RFC 5280·RFC 8705 (M-2 자체 서명 인증서)
+
+| 항목 | 내용 |
+| --- | --- |
+| 원문 | https://www.rfc-editor.org/rfc/rfc5280.txt, https://www.rfc-editor.org/rfc/rfc8705.txt |
+| 확인 | 확인 (2026-12-16). 아래 절의 해당 문장만 확인했다. 정오표는 확인하지 않았다 (미확인) |
+
+| ID | 절 | 규범 수준 | 내용 | 관련 |
+| --- | --- | --- | --- | --- |
+| SPEC-67 | RFC 5280 §3.2, §4.1.2.5 | 정의 | self-issued 인증서는 발급자와 주체가 같은 CA 인증서이고, self-signed 인증서는 그중 인증서에 담긴 공개키로 서명을 검증할 수 있는 인증서다(§3.2). 인증서의 유효기간은 notBefore부터 notAfter까지이며 양 끝을 포함한다(§4.1.2.5) | T-36 |
+| SPEC-63 (일부) | RFC 8705 §1.2, §2, §2.1, §2.2, §2.2.2 | 설명 | 클라이언트는 TLS 핸드셰이크에서 Certificate와 CertificateVerify를 보내고, 핸드셰이크가 개인키 소유를 확인한다(§1.2, §2, §2.1). 자체 서명 인증서 방식에서 클라이언트는 미리 인증서를 `jwks`나 `jwks_uri`로 등록하고(인증서는 JWK의 `x5c`, §2.2.2), 서버는 클라이언트 인증서 체인을 검증하지 않으며, 핸드셰이크에서 제시된 인증서가 그 고객사에 등록된 인증서 중 하나와 일치하면 인증한다(§2.2). §2.2는 인증서가 self-signed여야 한다고 요구하지 않는다 | T-36 |
+
+판단: M-2 PoC는 발급자 = 주체와 등록 공개키 대조를 확인하고(T-36, SRC-10), 인증서 자체의 서명은 확인하지 않는다. RFC 8705 §2.2의 비교 대상은 인증서이고 SRC-10과 M-2 PoC의 비교 대상은 공개키이므로, 같은 키로 만든 다른 인증서(DN·유효기간이 다른 인증서)도 수락된다. 이 차이는 U-30과 G2에서 다룬다.
 
 ---
 
@@ -332,7 +348,29 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 - M-1의 CA 폐기 확인은 TomcatConnectorCustomizer(E2)로 SSLHostConfig에 CRL 파일을 지정해 켠다(SRC-46, SRC-49). TLS 1.3 서버의 alert는 거부 원인을 구분하지 않으므로(SRC-50) 원인은 시나리오의 전제 확인으로 구분한다.
 - SRC-51에 따르면 세션 재개는 TLS 계층에서 인증서 폐기를 다시 확인하지 않는 것으로 보인다. 소스 확인이며 실행으로 확인하지 않았다.
 
-미확인: `OPTIONAL_NO_CA`에서 CA 검증을 생략하는 실제 동작. SRC-44·46의 두 파일에서는 이 값으로 분기하는 코드를 찾지 못했다. M-2 구성(G2)에서 실행으로 확인한다.
+`OPTIONAL_NO_CA`에서 CA 검증을 생략하는 실제 동작: SRC-44·46의 두 파일에서는 이 값으로 분기하는 코드를 찾지 못했다. 2026-12-16에 실제 HTTPS로 실행한 결과, 이 구성(Tomcat 11.0.27 NIO + JSSE)에서 `optionalNoCA`는 클라이언트 인증서를 선택 사항으로 만들 뿐 CA 검증을 생략하지 않았다. 신뢰 경로가 없는 자체 서명 인증서는 신뢰 저장소가 있든 없든 PKIX 실패로 거부됐다(실행 검증, [G1-a 결과](../poc/g1-a.md) 3.3절). OpenSSL 구현과 TLS 1.2는 실행하지 않았다.
+
+### 2.10 M-2 신뢰 관리자 교체 (Tomcat 11.0.27, JDK 25.0.5.1)
+
+확인 일자 2026-12-16. Tomcat 줄 번호는 0.3절의 태그, JDK 줄 번호는 0.3절의 Temurin `src.zip` 기준이다. 경로는 `java.base/` 아래다.
+
+| ID | 위치 | 확인된 동작 | 관련 |
+| --- | --- | --- | --- |
+| SRC-53 | tomcat `java/org/apache/tomcat/util/net/SSLUtilBase.java` (456 ~ 469행), `SSLHostConfig.java` (1214 ~ 1216행) | `trustManagerClassName`이 지정되면 클래스를 불러 인자 없는 공개 생성자로 인스턴스를 만들고 그 하나만 신뢰 관리자로 돌려준다. 신뢰 저장소 분기보다 먼저 실행된다. 이 속성은 JSSE 구현용 설정이다 | T-36 |
+| SRC-54 | `sun/security/ssl/CertificateMessage.java` (1125 ~ 1152행, 1214 ~ 1241행), `CertificateVerify.java` (948 ~ 1027행), `Finished.java` (1040 ~ 1052행) | TLS 1.3 서버는 빈 Certificate에 `required`면 `certificate_required`로 끝낸다. 인증서가 있으면 신뢰 관리자를 호출한 뒤, 신뢰 관리자와 별개로 첫 인증서의 공개키를 CertificateVerify 검증 키로 둔다. CertificateVerify는 서버가 지원하는 서명 방식만 받고 그 공개키로 서명을 검증하며, 실패하면 `handshake_failure`로 끝낸다. 재개가 아닌 핸드셰이크에서 기대한 Certificate나 CertificateVerify 없이 Finished가 오면 `unexpected_message`로 끝낸다 | T-36 |
+| SRC-55 | `sun/security/ssl/SSLContextImpl.java` (117 ~ 132행, 1378 ~ 1546행) | `X509ExtendedTrustManager`가 아닌 `X509TrustManager`는 `AbstractTrustManagerWrapper`로 감싼다. 래퍼는 원래 신뢰 관리자를 호출한 뒤 체인의 알고리즘 제약을 확인하고(신뢰 관리자가 수락 CA로 돌려준 인증서는 제외), 식별 알고리즘이 지정돼 있으면 상대 식별도 확인한다. TLS 1.2 이상에서는 이 제약에 세션의 로컬 지원 서명 방식 목록이 들어가, 목록에 없는 알고리즘으로 서명한 인증서를 거부한다. `X509ExtendedTrustManager`는 감싸지 않으므로 이 확인은 구현에 달려 있다 | T-36 |
+| SRC-56 | `sun/security/ssl/X509TrustManagerImpl.java` (147 ~ 170행, 254 ~ 290행), `sun/security/validator/Validator.java` (251 ~ 272행), `EndEntityChecker.java` (237 ~ 260행) | 기본 신뢰 관리자는 클라이언트 인증서를 TLS 클라이언트용 검증기로 PKIX 검증하고, 검증된 체인이 종단 인증서와 신뢰 앵커로 이뤄졌으면(길이 2 이상) 종단 인증서의 KeyUsage `digitalSignature`, EKU `clientAuth`, Netscape 인증서 유형을 확인한다 | T-36 |
+
+판단:
+- M-2는 SRC-53의 클래스 이름 지정으로 클라이언트 인증서용 기본 신뢰 관리자를 M-2 전용 구현으로 바꾼다. 이 교체로 CA 체인·유효기간·폐기·KeyUsage·EKU 확인은 TLS 단계에서 사라지고(SRC-56), 인증서 없음 거부와 CertificateVerify 검증은 남는다(SRC-54). 일반 `X509TrustManager`로 구현하면 알고리즘 제약 확인도 남는다(SRC-55).
+- 실행으로 확인한 것과 소스로만 확인한 것은 [G1-a 결과](../poc/g1-a.md) 3.2절에 구분해 적었다. SRC-55 중 로컬 지원 서명 방식 목록과의 대조는 실행으로 확인했다(SHA224withECDSA 인증서 거부).
+
+| ID | 위치 | 확인된 동작 | 관련 |
+| --- | --- | --- | --- |
+| SRC-57 | spring-boot `core/spring-boot/src/main/java/org/springframework/boot/web/servlet/AbstractFilterRegistrationBean.java` (159 ~ 172행, 232 ~ 249행), `ServletContextInitializerBeans.java` (153행, 171 ~ 183행) | 필터 빈은 등록 빈으로 감싸 서블릿 컨테이너에 등록하고 `@Order`를 순서로 쓴다. 디스패치 유형을 지정하지 않은 필터가 `OncePerRequestFilter`이면 모든 `DispatcherType`, 그 밖의 필터는 REQUEST로 매핑한다 | T-36 |
+| SRC-58 | spring-framework `spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java` (88 ~ 133행, 205 ~ 218행, 245 ~ 249행) | ASYNC 디스패치와 ERROR 디스패치(오류 요청 URI 속성이 있는 요청)는 `shouldNotFilterAsyncDispatch()`·`shouldNotFilterErrorDispatch()`가 true면(기본값) 필터 본문을 건너뛴다. 필터 본문 실행 중 표시 속성을 두고 끝나면 지운다. 표시 속성이 남은 채 ERROR 디스패치가 오면(중첩) `doFilterNestedErrorDispatch`가 본문 없이 다음 필터로 넘긴다 | T-36 |
+
+판단: M-2의 등록 키 대조 필터는 SRC-57에 따라 ERROR·ASYNC 디스패치에도 매핑되고, 두 메서드를 false로 바꿔 건너뛰지 않는다. Tomcat의 실제 ERROR 디스패치에서 필터가 실행됨은 실행으로 확인했다. ASYNC와 중첩 ERROR 디스패치는 실행하지 않았다.
 
 ---
 
@@ -364,11 +402,11 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SPEC-55, SPEC-56 (Redis·PostgreSQL 지속성) | 미확인 | U-29 확정 전 |
 | SPEC-60 (RFC 7519 aud 정의) | 미확인 | D-X11 자체 강화 확정 전 |
 | SPEC-61, SPEC-62 (jti 요구 수준) | 미확인 | G4·G5 착수 전 |
-| SPEC-63 (RFC 8705) | 미확인 | G3-a·G3-b 착수 전 |
+| SPEC-63 (RFC 8705) | §1.2, §2, §2.1, §2.2, §2.2.2의 관련 문장만 확인 (1.9절). 나머지 미확인 | G3-a·G3-b 착수 전 |
 | SPEC-64, SPEC-65, SPEC-66 (0-RTT) | 확인 (1.8절). RFC 9846의 대응 절은 미확인 | G1-a 착수 전 |
 | Assertion 검증기의 JWK Set 캐시 | 미확인 | U-30 결정 전 |
 | 자체 서명 검증기의 조회 실패·URL 변경 동작 | 미확인 | G2 |
-| 서블릿 컨테이너의 클라이언트 인증서 설정 | M-1 구성 확인 (2.9절). `optionalNoCA`의 CA 미검증 동작은 미확인 | G1-a, G2 착수 전 |
+| 서블릿 컨테이너의 클라이언트 인증서 설정 | M-1 구성 확인 (2.9절). `optionalNoCA`는 이 Tomcat·JSSE 구성에서 CA 검증을 생략하지 않음을 실행으로 확인. M-2는 신뢰 관리자 교체로 구성 (2.10절) | G1-a, G2 착수 전 |
 | 토큰 커스터마이저 결합 방식 | 미확인 | G4 |
 | 검증기 문맥의 DPoP Proof 접근 | 미확인 | G5 |
 | aud 원래 표현의 보존 | 미확인 | D-X11 자체 강화 채택 시 |

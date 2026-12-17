@@ -52,12 +52,28 @@ public final class TestPki {
     return password;
   }
 
-  /** 자체 서명 인증서를 만든다. CA와 서버 인증서에 쓴다. */
+  /** 자체 서명 인증서를 만든다. CA와 서버 인증서, M-2의 고객사 인증서에 쓴다. */
   public Path selfSigned(String name, String dn, String... extensions) {
+    return selfSigned(name, dn, null, 2, "SHA256withECDSA", extensions);
+  }
+
+  /**
+   * 유효기간과 서명 알고리즘을 지정해 자체 서명 인증서를 만든다 (M-2의 만료 인증서, 알고리즘 제약 확인용 인증서).
+   * 키는 항상 EC P-256이다.
+   *
+   * @param startDate keytool {@code -startdate} 값(예: {@code -3d}). null이면 현재 시각
+   * @param signatureAlgorithm 인증서 서명 알고리즘(예: {@code SHA256withECDSA})
+   */
+  public Path selfSigned(String name, String dn, String startDate, int validityDays, String signatureAlgorithm,
+    String... extensions) {
     Path keyStore = dir.resolve(name + ".p12");
     List<String> args = new ArrayList<>(List.of(
       "-genkeypair", "-alias", ALIAS, "-keyalg", "EC", "-groupname", "secp256r1",
-      "-sigalg", "SHA256withECDSA", "-dname", dn, "-validity", "2"));
+      "-sigalg", signatureAlgorithm, "-dname", dn, "-validity", Integer.toString(validityDays)));
+    if (startDate != null) {
+      args.add("-startdate");
+      args.add(startDate);
+    }
     args.addAll(extensionArgs(extensions));
     keytool(keyStore, args);
     return keyStore;
