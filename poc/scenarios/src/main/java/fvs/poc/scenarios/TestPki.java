@@ -196,6 +196,21 @@ public final class TestPki {
     }
   }
 
+  /**
+   * 서버 쪽 SSLContext. 클라이언트 인증서는 요청하지 않으므로 신뢰 저장소를 두지 않는다 (SC-G1A-10의 TLS 종료 프록시).
+   */
+  public SSLContext serverSslContext(Path keyStore) {
+    try {
+      KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+      kmf.init(load(keyStore), password.toCharArray());
+      SSLContext context = SSLContext.getInstance("TLS");
+      context.init(kmf.getKeyManagers(), null, null);
+      return context;
+    } catch (IOException | GeneralSecurityException e) {
+      throw new IllegalStateException("failed to create SSLContext", e);
+    }
+  }
+
   private KeyStore load(Path path) throws IOException, GeneralSecurityException {
     KeyStore store = KeyStore.getInstance("PKCS12");
     try (InputStream in = Files.newInputStream(path)) {
