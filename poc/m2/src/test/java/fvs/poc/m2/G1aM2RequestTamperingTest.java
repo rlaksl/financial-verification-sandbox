@@ -9,12 +9,20 @@ import fvs.poc.scenarios.TlsTerminatingTamperingProxy;
 import fvs.poc.scenarios.TlsTerminatingTamperingProxy.Part;
 import fvs.poc.scenarios.TlsTerminatingTamperingProxy.Rewrite;
 import fvs.poc.scenarios.TlsTestClient;
+import jakarta.servlet.Filter;
+import jakarta.servlet.ReadListener;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import org.apache.catalina.connector.Connector;
@@ -32,8 +40,10 @@ import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.Ordered;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -42,8 +52,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * G1-a SC-G1A-09·10 (M-2, 보호 API). 토큰 엔드포인트 부분은 이 PoC에 토큰 엔드포인트가 없어 실행하지 않는다.
  *
  * <p>SC-G1A-09는 TLS 레코드를 변조·삽입하는 TCP 중계를, SC-G1A-10은 TLS를 종료하고 평문을 바꾸는 테스트용 변조
- * 프록시를 거친다. 애플리케이션 도달은 가장 앞의 필터에서 세고, 업무 처리 도달과 실제 수신값은 보호 API 메서드의
- * 호출 인자로 본다. 평문 전달 구성을 위해 이 테스트에만 HTTP 커넥터를 더한다(기본 설정에는 없다).
+ * 프록시를 거친다. 애플리케이션 도달과 서버가 실제로 받은 값(쿼리, Idempotency-Key, 본문)은 인증 필터보다 먼저
+ * 실행되는 테스트 필터에서, 업무 처리 도달은 보호 API 메서드의 호출 인자로 본다. 평문 전달 구성을 위해 이 테스트에만
+ * 루프백 주소의 HTTP 커넥터를 더한다(기본 설정에는 없다).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(G1aM2ScenarioTest.RequestCounterConfiguration.class)
@@ -74,6 +85,9 @@ class G1aM2RequestTamperingTest {
   CustomerRegistry customers;
 
   @Autowired
+  ReceivedRequests received;
+
+  @Autowired
   ServletWebServerApplicationContext context;
 
   @MockitoSpyBean
@@ -98,6 +112,7 @@ class G1aM2RequestTamperingTest {
   void reset() {
     requestCounter.count.set(0);
     requestCounter.remotePorts.clear();
+    received.requests.clear();
     customers.register(CUSTOMER_ID, pki.certificate(validClient).getPublicKey());
   }
 
@@ -114,8 +129,8 @@ class G1aM2RequestTamperingTest {
       for (int i = 0; i < results.size(); i++) {
         evidence("SC-G1A-09 " + action + " request-" + (i + 1), results.get(i));
       }
-      System.out.printf("[evidence] SC-G1A-09 %s applied=%s requestsReachingFilter=%d handler=%s%n",
-        action, relay.applied(), requestCounter.count.get(), handlerCalls());
+      System.out.printf("[evidence] SC-G1A-09 %s applied=%s requestsReachingFilter=%d received=%s handler=%s%n",
+        action, relay.applied(), requestCounter.count.get(), received.requests, handlerCalls());
 
       assertThat(results).hasSize(2);
       assertThat(results.get(0).status()).as("control request on the same connection").isEqualTo(200);
@@ -136,6 +151,7 @@ class G1aM2RequestTamperingTest {
         .hasMessageContaining("Received fatal alert: bad_record_mac");
       // 변조된 요청은 애플리케이션의 첫 필터(인증 앞)와 보호 API에 도달하지 않았다.
       assertThat(requestCounter.count.get()).isEqualTo(1);
+      assertThat(received.requests).containsExactly(Tampering.NONE.expected);
       assertThat(handlerCalls()).containsExactly(
         "[{channel=api}, key-0001, OperationRequest[operationId=op-1, content=transfer-100]]");
     }
@@ -153,6 +169,7 @@ class G1aM2RequestTamperingTest {
   @ParameterizedTest(name = "SC-G1A-10 plaintext {0}")
   @EnumSource(Tampering.class)
   void scG1a10_plaintextProxy_isRejectedAtAuthenticationWithOrWithoutTampering(Tampering tampering) {
+    System.out.printf("[evidence] SC-G1A-10 plaintext connector port=%d%n", plaintextPort());
     proxied("SC-G1A-10 plaintext", tampering, null, plaintextPort(), "no-certificate");
   }
 
@@ -165,14 +182,16 @@ class G1aM2RequestTamperingTest {
         List.of(operation("op-1")), index -> {
         }).getFirst();
       evidence(scenario + " " + tampering, result);
-      System.out.printf("[evidence] %s %s forwarded=%s requestsReachingFilter=%d handler=%s%n",
-        scenario, tampering, proxy.forwarded(), requestCounter.count.get(), handlerCalls());
+      System.out.printf("[evidence] %s %s forwarded=%s requestsReachingFilter=%d received=%s handler=%s%n",
+        scenario, tampering, proxy.forwarded(), requestCounter.count.get(), received.requests, handlerCalls());
 
       // 프록시가 요청 하나를 애플리케이션에 전달했고, 변조 경우에는 변조를 적용했다.
       assertThat(proxy.forwarded()).singleElement().satisfies(forwarded -> {
         assertThat(forwarded.rewrite()).isEqualTo(tampering.rewrite);
         assertThat(forwarded.upstreamFailure()).isNull();
       });
+      // 프록시의 기록과 별개로, 애플리케이션이 실제로 받은 값이 변조된 값(대조는 원래 값)인지 확인한다.
+      assertThat(received.requests).as("values the application actually received").containsExactly(tampering.expected);
       assertThat(result.clientCertificateSent()).as("the proxy does not request the customer certificate").isFalse();
       // 인증 결과: 애플리케이션에 도달해 인증 단계에서 거부됐다. 수신값: 보호 API는 요청을 받지 않았다.
       assertThat(requestCounter.count.get()).isEqualTo(1);
@@ -182,24 +201,33 @@ class G1aM2RequestTamperingTest {
     }
   }
 
+  // expected: 애플리케이션이 받아야 하는 op-1 요청의 값. 변조 경우에는 변조된 값이다.
   enum Tampering {
-    NONE(null),
-    BODY(new Rewrite(Part.BODY, "transfer-100", "transfer-999")),
-    QUERY(new Rewrite(Part.TARGET, "channel=api", "channel=xyz")),
-    HEADER(new Rewrite(Part.HEADER, "key-0001", "key-9999"));
+    NONE(null, new Received("channel=api", "key-0001", body("op-1", "transfer-100"))),
+    BODY(new Rewrite(Part.BODY, "transfer-100", "transfer-999"),
+      new Received("channel=api", "key-0001", body("op-1", "transfer-999"))),
+    QUERY(new Rewrite(Part.TARGET, "channel=api", "channel=xyz"),
+      new Received("channel=xyz", "key-0001", body("op-1", "transfer-100"))),
+    HEADER(new Rewrite(Part.HEADER, "key-0001", "key-9999"),
+      new Received("channel=api", "key-9999", body("op-1", "transfer-100")));
 
     final Rewrite rewrite;
+    final Received expected;
 
-    Tampering(Rewrite rewrite) {
+    Tampering(Rewrite rewrite, Received expected) {
       this.rewrite = rewrite;
+      this.expected = expected;
     }
   }
 
   private static TlsTestClient.Request operation(String operationId) {
-    String body = "{\"operationId\":\"" + operationId + "\",\"content\":\"transfer-100\"}";
     return new TlsTestClient.Request("POST", "/operations?channel=api",
       Map.of("Content-Type", "application/json", "Idempotency-Key", "key-0001"),
-      body.getBytes(StandardCharsets.UTF_8));
+      body(operationId, "transfer-100").getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static String body(String operationId, String content) {
+    return "{\"operationId\":\"" + operationId + "\",\"content\":\"" + content + "\"}";
   }
 
   // 보호 API 메서드가 실제로 받은 인자 (쿼리, Idempotency-Key, 본문)
@@ -232,12 +260,78 @@ class G1aM2RequestTamperingTest {
   static class PlaintextConnectorConfiguration {
 
     // SC-G1A-10 평문 전달 구성 전용. 기본 애플리케이션 설정에는 평문 커넥터가 없다 (D-X74).
+    // 테스트 프록시만 접속하므로 루프백 주소에만 바인딩한다.
     @Bean
     WebServerFactoryCustomizer<TomcatServletWebServerFactory> plaintextConnector() {
       return factory -> {
         Connector connector = new Connector();
         connector.setPort(0);
+        connector.setProperty("address", InetAddress.getLoopbackAddress().getHostAddress());
         factory.addAdditionalConnectors(connector);
+      };
+    }
+
+    @Bean
+    ReceivedRequests receivedRequests() {
+      return new ReceivedRequests();
+    }
+
+    // 서버가 실제로 받은 값을 인증 필터보다 먼저 기록한다. 본문은 읽은 뒤 뒤의 필터와 보호 API가 다시 읽을 수 있게
+    // 넘긴다.
+    @Bean
+    FilterRegistrationBean<Filter> receivedRequestRecorder(ReceivedRequests received) {
+      Filter filter = (request, response, chain) -> {
+        HttpServletRequest http = (HttpServletRequest) request;
+        byte[] body = http.getInputStream().readAllBytes();
+        received.requests.add(new Received(http.getQueryString(), http.getHeader("Idempotency-Key"),
+          new String(body, StandardCharsets.UTF_8)));
+        chain.doFilter(new CachedBodyRequest(http, body), response);
+      };
+      FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(filter);
+      registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+      return registration;
+    }
+  }
+
+  record Received(String query, String idempotencyKey, String body) {
+  }
+
+  static class ReceivedRequests {
+    final List<Received> requests = new CopyOnWriteArrayList<>();
+  }
+
+  private static final class CachedBodyRequest extends HttpServletRequestWrapper {
+
+    private final byte[] body;
+
+    CachedBodyRequest(HttpServletRequest request, byte[] body) {
+      super(request);
+      this.body = body;
+    }
+
+    @Override
+    public ServletInputStream getInputStream() {
+      ByteArrayInputStream in = new ByteArrayInputStream(body);
+      return new ServletInputStream() {
+        @Override
+        public int read() {
+          return in.read();
+        }
+
+        @Override
+        public boolean isFinished() {
+          return in.available() == 0;
+        }
+
+        @Override
+        public boolean isReady() {
+          return true;
+        }
+
+        @Override
+        public void setReadListener(ReadListener listener) {
+          throw new UnsupportedOperationException();
+        }
       };
     }
   }

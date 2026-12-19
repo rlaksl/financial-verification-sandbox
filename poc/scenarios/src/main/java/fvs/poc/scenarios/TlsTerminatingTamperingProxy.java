@@ -6,11 +6,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLContext;
@@ -25,9 +28,12 @@ import javax.net.ssl.SSLSocket;
  * 다시 맺어 보낸다(재암호화).
  *
  * <p>연결마다 HTTP/1.1 요청 하나를 Content-Length 본문까지 읽어 한 번 전달하고, 응답을 연결이 닫힐 때까지 그대로
- * 돌려준 뒤 닫는다. chunked 요청은 다루지 않는다.
+ * 돌려준 뒤 닫는다. chunked 요청은 다루지 않는다. 연결과 읽기에는 제한 시간을 두고, close()는 쓰고 있는 소켓을 모두
+ * 닫은 뒤 작업 스레드가 끝나기를 기다린다.
  */
 public final class TlsTerminatingTamperingProxy implements AutoCloseable {
+
+  private static final int TIMEOUT_MILLIS = 10_000;
 
   public enum Part {
     /** 요청 줄의 경로와 쿼리 */
@@ -54,6 +60,8 @@ public final class TlsTerminatingTamperingProxy implements AutoCloseable {
   private final SSLContext upstream;
   private final AtomicReference<Rewrite> nextRewrite = new AtomicReference<>();
   private final List<Forwarded> forwarded = new CopyOnWriteArrayList<>();
+  private final Set<Socket> openSockets = ConcurrentHashMap.newKeySet();
+  private final Thread worker;
 
   public TlsTerminatingTamperingProxy(SSLContext downstream, String targetHost, int targetPort, SSLContext upstream) {
     this.targetHost = targetHost;
@@ -64,7 +72,7 @@ public final class TlsTerminatingTamperingProxy implements AutoCloseable {
     } catch (IOException e) {
       throw new IllegalStateException("failed to open proxy", e);
     }
-    Thread.ofPlatform().daemon().name("tls-terminating-proxy").start(this::acceptLoop);
+    worker = Thread.ofPlatform().daemon().name("tls-terminating-proxy").start(this::acceptLoop);
   }
 
   public int port() {
@@ -80,12 +88,34 @@ public final class TlsTerminatingTamperingProxy implements AutoCloseable {
     return List.copyOf(forwarded);
   }
 
+  /** 아직 닫지 않은 클라이언트·애플리케이션 쪽 소켓 수 (자원 해제 확인용). */
+  public int openSockets() {
+    return openSockets.size();
+  }
+
+  public boolean workerAlive() {
+    return worker.isAlive();
+  }
+
   private void acceptLoop() {
     while (!listener.isClosed()) {
-      try (Socket client = listener.accept()) {
+      Socket client;
+      try {
+        client = listener.accept();
+      } catch (IOException e) {
+        continue; // 닫혔으면 루프가 끝난다.
+      }
+      openSockets.add(client);
+      try (client) {
+        if (listener.isClosed()) {
+          return; // close()가 소켓 목록을 닫은 뒤에 받은 연결
+        }
+        client.setSoTimeout(TIMEOUT_MILLIS);
         handle(client);
       } catch (IOException e) {
-        // 연결 하나가 실패해도 다음 연결을 받는다. 닫혔으면 루프가 끝난다.
+        // 연결 하나가 실패해도 다음 연결을 받는다.
+      } finally {
+        openSockets.remove(client);
       }
     }
   }
@@ -135,7 +165,9 @@ public final class TlsTerminatingTamperingProxy implements AutoCloseable {
     out.append("Content-Length: ").append(body.length).append("\r\nConnection: close\r\n\r\n");
 
     OutputStream toClient = client.getOutputStream();
-    try (Socket server = connectUpstream()) {
+    Socket plain = new Socket();
+    openSockets.add(plain);
+    try (plain; Socket server = connectUpstream(plain)) {
       OutputStream toServer = server.getOutputStream();
       toServer.write(out.toString().getBytes(StandardCharsets.US_ASCII));
       toServer.write(body);
@@ -147,15 +179,19 @@ public final class TlsTerminatingTamperingProxy implements AutoCloseable {
       forwarded.add(new Forwarded(applied, e.getClass().getName() + ": " + e.getMessage()));
       toClient.write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         .getBytes(StandardCharsets.US_ASCII));
+    } finally {
+      openSockets.remove(plain);
     }
     toClient.flush();
   }
 
-  private Socket connectUpstream() throws IOException {
+  private Socket connectUpstream(Socket plain) throws IOException {
+    plain.connect(new InetSocketAddress(targetHost, targetPort), TIMEOUT_MILLIS);
+    plain.setSoTimeout(TIMEOUT_MILLIS);
     if (upstream == null) {
-      return new Socket(targetHost, targetPort);
+      return plain;
     }
-    SSLSocket socket = (SSLSocket) upstream.getSocketFactory().createSocket(targetHost, targetPort);
+    SSLSocket socket = (SSLSocket) upstream.getSocketFactory().createSocket(plain, targetHost, targetPort, true);
     SSLParameters parameters = socket.getSSLParameters();
     parameters.setEndpointIdentificationAlgorithm("HTTPS");
     socket.setSSLParameters(parameters);
@@ -193,6 +229,21 @@ public final class TlsTerminatingTamperingProxy implements AutoCloseable {
       listener.close();
     } catch (IOException ignored) {
       // 테스트 정리 단계
+    }
+    for (Socket socket : openSockets) {
+      try {
+        socket.close();
+      } catch (IOException ignored) {
+        // 테스트 정리 단계
+      }
+    }
+    try {
+      worker.join(TIMEOUT_MILLIS / 2);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    if (worker.isAlive()) {
+      throw new IllegalStateException("proxy worker did not stop");
     }
   }
 }
