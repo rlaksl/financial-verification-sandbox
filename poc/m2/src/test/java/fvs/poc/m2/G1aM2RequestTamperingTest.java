@@ -26,7 +26,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import org.apache.catalina.connector.Connector;
+import org.apache.coyote.AbstractProtocol;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -201,6 +203,17 @@ class G1aM2RequestTamperingTest {
     }
   }
 
+  // 테스트 구성 확인 (시나리오 아님): 테스트 전용 평문 커넥터의 주소 설정이 루프백인지 단언한다. 설정값만 확인하며,
+  // 실제 바인딩은 테스트 실행 중 netstat으로 관찰했다(g1-a.md 3.4절).
+  @Test
+  void plaintextConnector_isConfiguredWithLoopbackAddress() {
+    InetAddress address = ((AbstractProtocol<?>) plaintextConnector().getProtocolHandler()).getAddress();
+    System.out.printf("[evidence] plaintext connector configured address=%s%n", address);
+
+    assertThat(address).isNotNull();
+    assertThat(address.isLoopbackAddress()).isTrue();
+  }
+
   // expected: 애플리케이션이 받아야 하는 op-1 요청의 값. 변조 경우에는 변조된 값이다.
   enum Tampering {
     NONE(null, new Received("channel=api", "key-0001", body("op-1", "transfer-100"))),
@@ -239,9 +252,12 @@ class G1aM2RequestTamperingTest {
   }
 
   private int plaintextPort() {
+    return plaintextConnector().getLocalPort();
+  }
+
+  private Connector plaintextConnector() {
     return Arrays.stream(((TomcatWebServer) context.getWebServer()).getTomcat().getService().findConnectors())
       .filter(connector -> "http".equals(connector.getScheme()))
-      .mapToInt(Connector::getLocalPort)
       .findFirst()
       .orElseThrow();
   }
