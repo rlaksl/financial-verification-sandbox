@@ -76,6 +76,7 @@ Financial Verification Sandbox는 외부 고객사 서버에 모의 계좌 인�
 - 잠금, 제약조건, 트랜잭션에 의존하는 테스트는 실제 PostgreSQL로 수행한다.
 - 실행하지 않은 테스트나 시나리오를 통과로 기록하지 않는다.
 - 결정이 바뀌면 결정 대장과 관련 문서를 같은 PR에서 갱신하고 변경 이력을 추가한다.
+- 문서, Issue, PR, 커밋 메시지는 `docs/process/documentation.md` 6절, 리뷰 답글은 `docs/process/ai-review.md` 2절의 작성 원칙을 따른다.
 - 검증 상태는 실행 증거가 있을 때만 바꾼다.
 - 측정하지 않은 성능 수치와 검증하지 않은 보안 주장을 문서에 쓰지 않는다.
 
