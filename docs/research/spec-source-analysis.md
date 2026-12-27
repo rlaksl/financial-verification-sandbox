@@ -227,7 +227,7 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SPEC-67 | RFC 5280 §3.2, §4.1.2.5 | 정의 | self-issued 인증서는 발급자와 주체가 같은 CA 인증서이고, self-signed 인증서는 그중 인증서에 담긴 공개키로 서명을 검증할 수 있는 인증서다(§3.2). 인증서의 유효기간은 notBefore부터 notAfter까지이며 양 끝을 포함한다(§4.1.2.5) | T-36 |
 | SPEC-63 (일부) | RFC 8705 §1.2, §2, §2.1, §2.2, §2.2.2 | 설명 | 클라이언트는 TLS 핸드셰이크에서 Certificate와 CertificateVerify를 보내고, 핸드셰이크가 개인키 소유를 확인한다(§1.2, §2, §2.1). 자체 서명 인증서 방식에서 클라이언트는 미리 인증서를 `jwks`나 `jwks_uri`로 등록하고(인증서는 JWK의 `x5c`, §2.2.2), 서버는 클라이언트 인증서 체인을 검증하지 않으며, 핸드셰이크에서 제시된 인증서가 그 고객사에 등록된 인증서 중 하나와 일치하면 인증한다(§2.2). §2.2는 인증서가 self-signed여야 한다고 요구하지 않는다 | T-36 |
 
-판단: M-2 PoC는 발급자 = 주체와 등록 공개키 대조를 확인하고(T-36, SRC-10), 인증서 자체의 서명은 확인하지 않는다. RFC 8705 §2.2의 비교 대상은 인증서이고 SRC-10과 M-2 PoC의 비교 대상은 공개키이므로, 같은 키로 만든 다른 인증서(DN·유효기간이 다른 인증서)도 수락된다. 이 차이는 U-30과 G2에서 다룬다.
+판단: M-2 PoC는 발급자 = 주체와 등록 공개키 대조를 확인하고(T-36, SRC-10), 인증서 자체의 서명은 확인하지 않는다. RFC 8705 §2.2의 비교 대상은 인증서이고 SRC-10과 M-2 PoC의 비교 대상은 공개키이므로, 같은 키로 만든 다른 인증서(DN·유효기간이 다른 인증서)도 수락된다. G2 범위의 등록 대상은 공개키로 정했고(D-X84), 정식 등록 방식(U-04)에는 적용하지 않는다. 같은 키로 만든 다른 인증서의 수락은 실행하지 않았다([G2 결과](../poc/g2.md) 6절).
 
 ---
 
@@ -370,7 +370,7 @@ Assertion jti 단일 사용은 명세 요구 수준(SPEC-61·62 확인 후 기�
 | SRC-57 | spring-boot `core/spring-boot/src/main/java/org/springframework/boot/web/servlet/AbstractFilterRegistrationBean.java` (159 ~ 172행, 232 ~ 249행), `ServletContextInitializerBeans.java` (153행, 171 ~ 183행) | 필터 빈은 등록 빈으로 감싸 서블릿 컨테이너에 등록하고 `@Order`를 순서로 쓴다. 디스패치 유형을 지정하지 않은 필터가 `OncePerRequestFilter`이면 모든 `DispatcherType`, 그 밖의 필터는 REQUEST로 매핑한다 | T-36 |
 | SRC-58 | spring-framework `spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java` (88 ~ 133행, 205 ~ 218행, 245 ~ 249행) | ASYNC 디스패치와 ERROR 디스패치(오류 요청 URI 속성이 있는 요청)는 `shouldNotFilterAsyncDispatch()`·`shouldNotFilterErrorDispatch()`가 true면(기본값) 필터 본문을 건너뛴다. 필터 본문 실행 중 표시 속성을 두고 끝나면 지운다. 표시 속성이 남은 채 ERROR 디스패치가 오면(중첩) `doFilterNestedErrorDispatch`가 본문 없이 다음 필터로 넘긴다 | T-36 |
 
-판단: M-2의 등록 키 대조 필터는 SRC-57에 따라 ERROR·ASYNC 디스패치에도 매핑되고, 두 메서드를 false로 바꿔 건너뛰지 않는다. Tomcat의 실제 ERROR 디스패치에서 필터가 실행됨은 실행으로 확인했다. ASYNC와 중첩 ERROR 디스패치는 실행하지 않았다.
+판단: M-2의 등록 키 대조 필터는 SRC-57에 따라 ERROR·ASYNC 디스패치에도 매핑되고, 두 메서드를 false로 바꿔 건너뛰지 않는다. Tomcat의 실제 ERROR 디스패치(G1-a)와 Spring MVC 비동기 처리의 ASYNC 디스패치(G2, 테스트 전용 엔드포인트)에서 필터가 실행됨은 실행으로 확인했다([G2 결과](../poc/g2.md) 2절). 중첩 ERROR 디스패치는 실행하지 않았다.
 
 ---
 
