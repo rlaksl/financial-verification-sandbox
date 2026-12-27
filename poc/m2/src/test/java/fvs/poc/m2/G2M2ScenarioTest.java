@@ -126,7 +126,7 @@ class G2M2ScenarioTest {
       });
     long rejectionReceivedAt = System.nanoTime();
     for (int i = 0; i < results.size(); i++) {
-      evidence("SC-G2-05 request-" + (i + 1), results.get(i));
+      evidence("SC-G2-05 kept-connection request-" + (i + 1), results.get(i));
     }
 
     assertThat(results).hasSize(2);
@@ -166,11 +166,12 @@ class G2M2ScenarioTest {
     assertThat(requestLog.dispatches).containsExactly(DispatcherType.REQUEST, DispatcherType.ASYNC);
   }
 
-  // 실행 증거: 핸드셰이크 완료 여부, 인증서 전송 여부, TLS 버전, 응답 또는 실패 원인, 디스패치 유형
+  // 실행 증거: 핸드셰이크 완료 여부, 핸드셰이크 뒤 클라이언트 세션의 인증서 유무(세션 재개에서도 참), TLS 버전,
+  // 응답 또는 실패 원인, 디스패치 유형. 디스패치는 마지막 기록 초기화 뒤 이 연결이 만든 기록이며 요청별 기록이 아니다.
   private TlsTestClient.Result evidence(String scenario, TlsTestClient.Result result) {
     IOException failure = result.failure();
     System.out.printf("[evidence] %s handshakeCompleted=%s clientCertificateSent=%s protocol=%s status=%s body=%s "
-        + "dispatches=%s failure=%s%n",
+        + "connectionDispatches=%s failure=%s%n",
       scenario, result.handshakeCompleted(), result.clientCertificateSent(), result.protocol(), result.status(),
       result.status() == null || result.status() == 200 ? null : result.body(), requestLog.dispatches,
       failure == null ? null : failure.getClass().getName() + ": " + failure.getMessage());
